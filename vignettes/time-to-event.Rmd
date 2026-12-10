@@ -1,13 +1,23 @@
 ---
-title: "Time-to-Event Outcome"
-author: "Thevaa Chandereng, Donald Musgrove, Tarek Haddad, Graeme Hickey, Timothy Hanson, Theodore Lystig"
-output: 
+title: "Time-to-Event Outcomes"
+author: "Thevaa Chandereng, Donald Musgrove, Graeme L. Hickey"
+output:
+  github_document:
+    toc: true
+    fig_width: 10.08
+    fig_height: 6
   rmarkdown::html_vignette:
-    toc: yes
+    toc: true
+    fig_width: 10.08
+    fig_height: 6
+tags: [r, survival]
 vignette: >
-  %\VignetteIndexEntry{bayesCT:survival}
-  %\VignetteEngine{knitr::rmarkdown}
+  \usepackage[utf8]{inputenc}
+  %\VignetteIndexEntry{Time-to-Event Outcomes}
   %\VignetteEncoding{UTF-8}
+  %\VignetteEngine{knitr::rmarkdown}
+editor_options:
+  chunk_output_type: console
 ---
 
 ```{r setup, echo=FALSE, results="hide"}
@@ -16,143 +26,219 @@ suppressWarnings(RNGversion("3.5.0"))
 set.seed(28999)
 ```
 
-```{r, echo = FALSE, message = FALSE}
+```{r, echo=FALSE, message=FALSE}
 library(bayesCT)
 ```
 
-# Piecewise exponential function for time-to-event data
+# Introduction
 
-For time-to-event data, the piecewise constant hazard function for k different constant hazards is
+The purpose of this vignette is to introduce how to simulate and analyze an adaptive Bayesian clinical trial for time-to-event outcomes. The simulation section comprises the design of the trial itself which provides type I error rate and power at each interim look. The time-to-event outcomes are simulated and analyzed with a piecewise exponential model, i.e., a model with a constant hazard rate within each of several intervals of follow-up time. We use the conjugate gamma prior for the hazard rates, which is $\mathcal{G}amma(0.1, 0.1)$ by default. Available historical data can be used as an informative prior; we use the `bdpsurvival` function of the `bayesDP` package as the engine for incorporating the historical data. Instead of using traditional R function, we use pipes to input our parameters.
 
-$\begin{eqnarray}
-	h(t) &=& \begin{cases}
-	\lambda_1 & 0\leq t<\tau_1\\
-	\lambda_2 & \tau_1\leq t <\tau_2\\
-	\vdots & \vdots \\
-	\lambda_{k} & t\geq\tau_{k - 1}
-	\end{cases}
-	\end{eqnarray}$.
-	
-We know that survival function $S(t)$, cumulative distribution function $F(t)$ and cumulative hazard function $H(t)$ are related.
-$S(t) = \exp(-H(t))$, $exp(-H(t)) = 1 - F(t)$. 
-If $U \sim Unif(0,1)$, then $F(X) = U$ is equivalent to $1-\exp(-H(X)) = U$, so $X=H^{-1}(-\log(1-U))$.  Note that $-\log(1-U) \sim Exp(1)$.
-Thus, we can simulate $x$ in exponential distribution and substitute it into the inverse hazard function. 
+# Piecewise exponential model
+
+For time-to-event data, the piecewise constant hazard function with $k$ different hazard rates $\lambda_1, \dots, \lambda_k$ and cutpoints $0 < \tau_1 < \dots < \tau_{k - 1}$ is
+
+\[
+h(t) = \left\{
+\begin{array}{ll}
+      \lambda_1 & 0 \leq t < \tau_1 \\
+      \lambda_2 & \tau_1 \leq t < \tau_2 \\
+      \vdots & \vdots \\
+      \lambda_k & t \geq \tau_{k - 1} \\
+\end{array}
+\right.
+\]
+
+Letting $\tau_0 = 0$ and $\tau_k = \infty$, the cumulative hazard function $H(t)$ and the survival function $S(t)$, i.e., the probability of being event-free at time $t$, are
+
+\[
+H(t) = \sum_{j = 1}^{k} \lambda_j \max\left\{0,\, \min(t, \tau_j) - \tau_{j - 1}\right\}, \qquad S(t) = \exp\left(-H(t)\right).
+\]
+
+If $E \sim Exp(1)$, then $T = H^{-1}(E)$ has survival function $S(t)$. Since $H(t)$ is piecewise linear, its inverse is
+
+\[
+H^{-1}(e) = \tau_{j - 1} + \frac{e - H(\tau_{j - 1})}{\lambda_j} \qquad \text{for } H(\tau_{j - 1}) \leq e < H(\tau_j).
+\]
+
+The `pw_exp_sim` function simulates time-to-event outcomes in this way. The input `maxtime` is the maximum follow-up time; subjects without an event by `maxtime` are censored at `maxtime`. In the example below, the hazard rate is 0.010 up to day 30 and 0.006 afterwards, and subjects are followed for 70 days.
+
+```{r pwexpsim}
+# Simulate 1000 subjects
+sim <- pw_exp_sim(hazard   = c(0.010, 0.006),
+                  n        = 1000,
+                  maxtime  = 70,
+                  cutpoint = 30)
+
+head(sim)
+
+# Proportion event-free at day 70 and the true value S(70)
+mean(sim$event == 0)
+exp(-(0.010 * 30 + 0.006 * (70 - 30)))
+```
+
+The `pw_exp_impute` function is used at the interim looks for subjects who are still in follow-up. Given that a subject has had no event up to time $t$, the event time is $H^{-1}\left(H(t) + E\right)$ with $E \sim Exp(1)$, i.e., it is drawn from the distribution of $T$ conditional on $T > t$.
+
+```{r pwexpimpute}
+# Event times for subjects event-free at day 10 and day 40
+pw_exp_impute(time     = c(10, 40),
+              hazard   = c(0.010, 0.006),
+              maxtime  = 70,
+              cutpoint = 30)
+```
+
+# Estimation of treatment effect
+
+Let $d_{ij}$ and $t_{ij}$ denote the event indicator and the exposure time of the $i$th subject in the $j$th interval $[\tau_{j - 1}, \tau_j)$, and let $D_j = \sum_i d_{ij}$ and $T_j = \sum_i t_{ij}$ be the number of events and the total exposure time in the $j$th interval. Let $a_0$ and $b_0$ denote the shape and rate parameters of the gamma prior. Then, the posterior distribution of the $j$th hazard rate is
+
+\[
+\tilde{\lambda}_j \mid D_j, T_j \; \sim \; \mathcal{G}amma\left(a_0 + D_j,\, b_0 + T_j\right).
+\]
+
+When historical data is present, let $D_{0j}$ and $T_{0j}$ denote the number of events and the total exposure time in the $j$th interval of the historical data. The weight of the historical data included in the study design and analysis is denoted by $\hat{\alpha}$. It is computed from a comparison of the current and historical data through the discount function. For more details on the computation of $\hat{\alpha}$, please refer to the vignette of survival outcomes available at [https://CRAN.R-project.org/package=bayesDP](https://CRAN.R-project.org/package=bayesDP). The posterior distribution of the $j$th hazard rate with historical data incorporated is
+
+\[
+\tilde{\lambda}_j \mid D_j, T_j, D_{0j}, T_{0j} \; \sim \; \mathcal{G}amma\left(a_0 + D_j + \hat{\alpha}(a_0 + D_{0j}),\, b_0 + T_j + \hat{\alpha}(b_0 + T_{0j})\right).
+\]
+
+In a one-arm trial, the treatment effect is the survival probability of the treatment group at time $t^\ast$,
+
+\[
+\tilde{S}_T(t^\ast) = \exp\left(-\sum_{j = 1}^{k} \tilde{\lambda}_{jT} \max\left\{0,\, \min(t^\ast, \tau_j) - \tau_{j - 1}\right\}\right),
+\]
+
+which is computed for each Monte Carlo draw of the hazard rates. In the design of a trial, $t^\ast$ is the follow-up time of each subject, i.e., `study_period` in the `study_details` wrapper function.
+
+In a two-arm trial, the treatment effect is the log hazard ratio of the treatment group to the control group, $\beta = \log(\lambda_{treatment}/\lambda_{control})$. A negative log hazard ratio means fewer events in the treatment group. Letting $\tilde{\lambda}_{jT}$ and $\tilde{\lambda}_{jC}$ denote the posterior draws of the hazard rates in the treatment and control groups, the log hazard ratio is estimated by combining the interval-specific log hazard ratios with inverse-variance weights
+
+\[
+R_j = \log\tilde{\lambda}_{jT} - \log\tilde{\lambda}_{jC}, \qquad \tilde{\beta} = \frac{\sum_j R_j / V_j}{\sum_j 1 / V_j},
+\]
+
+where $V_j$ is the variance of the Monte Carlo draws of $R_j$. When the hazard rates of the two groups are proportional, all $R_j$ estimate the same log hazard ratio.
+
+In the simulation, the intervals of the model are given by the cutpoints of the simulated hazard rates. If the hazard rate is constant, i.e., there is no cutpoint, a single cutpoint at the mean of the simulated follow-up times is used. In the analysis, the cutpoints are the 20%, 40%, 60% and 80% quantiles of the observed follow-up times (current and historical), which is the default in `bayesDP`.
+
+The posterior probability of the alternative hypothesis is computed from the Monte Carlo draws of the treatment effect. In a one-arm trial with performance goal $\delta$, `alternative = "greater"` tests
+
+\[
+H_0: S_T(t^\ast) \leq \delta \qquad H_A: S_T(t^\ast) > \delta,
+\]
+
+i.e., fewer events than the performance goal, and `alternative = "less"` tests $H_A: S_T(t^\ast) < \delta$. In a two-arm trial with margin $\delta$, `alternative = "greater"` tests $H_A: \beta > \delta$, i.e., a higher hazard in the treatment group, and `alternative = "less"` tests
+
+\[
+H_0: \beta \geq -\delta \qquad H_A: \beta < -\delta.
+\]
+
+For both trials, `alternative = "two-sided"` uses the larger of the two one-sided posterior probabilities. The alternative hypothesis is accepted if its posterior probability exceeds `prob_accept_ha`. Note that a treatment that reduces the number of events is tested with `"greater"` in a one-arm trial but with `"less"` in a two-arm trial.
+
+The following section lays out each of the functions and inputs for carrying out simulations and analyses of Bayesian adaptive trials.
+
+# Wrapper function for design and analysis
+
+Unlike traditional R functions, the `bayesCT` package depends on pipe inputs with different wrapper functions. All the wrapper functions for time-to-event outcomes are illustrated below along with details on the arguments for the simulation and analysis. When a wrapper function follows `%>%`, all of its inputs should be specified, as in the examples below; an input that is left out receives the piped input instead.
+
+* **survival_outcome** - wrapper function for specifying the hazard rates. Inputs:
+    + **hazard_treatment** - piecewise constant hazard rate(s) of the treatment group. Required input.
+    + **cutpoint** - time(s) at which the hazard rates change. Required input if **hazard_treatment** is a vector of length two or more, in which case its length is one less than the number of hazard rates. The same cutpoints are used for the control group. Default value is NULL.
+    + **hazard_control** - piecewise constant hazard rate(s) of the control group. Default value is NULL, i.e., a one-arm trial.
 
 
-$\begin{eqnarray}
-H^{-1}(t)&=&\begin{cases}
-\frac{t}{\lambda_1} & 0\leq t < \lambda_1\tau_1\\
-\frac{t - \lambda_1\tau_1}{\lambda_2}+\tau_1 & \lambda_1\tau_1 \leq t < \lambda_1\tau_1 + \lambda_2(\tau_2-\tau_1)\\
-	\vdots & \vdots \\
-\frac{t - (\lambda_1\tau_1 + \sum_{i = 2}^{k - 2} \lambda_i (\tau_k - \tau_{k - 1}))}{\lambda_{k - 1}}+\tau_{k - 2} &  \lambda_1\tau_1 + \sum_{i = 2}^{k - 2} \lambda_i (\tau_k - \tau_{k - 1}) \leq t < \lambda_1\tau_1 + \sum_{i = 2}^{k - 1} \lambda_i (\tau_k - \tau_{k - 1})\\
-\frac{t - (\lambda_1\tau_1 + \sum_{i = 2}^{k - 1} \lambda_i (\tau_k - \tau_{k - 1}))}{\lambda_k}+\tau_{k - 1} &  t \geq \lambda_1\tau_1 + \sum_{i = 2}^{k - 1} \lambda_i (\tau_k - \tau_{k - 1})\\
-\end{cases}
-\end{eqnarray}$
-
-The `pw_exp_sim` function simulates time-to-event outcomes using piecewise constant hazard function. 
+* **study_details** - wrapper function for specifying sample size, follow-up, interim looks, and loss to follow-up. Inputs:
+    + **total_sample_size** - maximum sample size of the trial. Required input.
+    + **study_period** - follow-up time of each subject, i.e., each subject is followed for at most `study_period` days after enrollment. In a one-arm trial, the survival probability is evaluated at `study_period`. Required input.
+    + **interim_look** - number of subjects enrolled at each interim look, i.e., where the trial is checked for early stopping for expected success or futility. For more details on the early stopping for futility or expected success, please see [https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#early-stopping-for-futility-or-expected-success](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#early-stopping-for-futility-or-expected-success). Each `interim_look` value must be smaller than `total_sample_size`. Default value is NULL, i.e., no interim looks.
+    + **prop_loss_to_followup** - proportion of subjects lost to follow-up. Must be a value between 0 and 1. Default value is 0.10. See the loss to follow-up section below.
 
 
-
-# Estimation of Treatment Difference 
-
-Let $d_{ij}$ and $t_{ij}$ denote the the event indicator and event time or censoring time for the $i$th subject in the $j$th interval of the current data, respectively. Let $a_0$ and $b_0$ denote the shape and rate parameters of a gamma distribution, respectively. Then, the posterior distributions of the $j$th piecewise hazard rates for current and historical data, under vague (flat) priors are
-$$\lambda_{j} \sim \mathcal{G}amma\left(a_0+D_j,\,b_0+T_j\right),$$
-where $D_j=\sum_id_{ij}$, $T_j=\sum_it_{ij}$.
-When historical data is present, let $d_{0ij}$ and $t_{0ij}$ denote the the event indicator and event time or censoring time for the $i$th subject in the $j$th interval of the historical data, respectively.
-The weight of the historical data included in the study design and analysis is denoted by $\hat\alpha$. The computation of $\alpha$ is done using the discount prior approach \cite{haddad2017incorporation}.
-The posterior distribution of the piecewise hazard rate for the historical data is
-$$\lambda_{j} \sim \mathcal{G}amma\left(a_0+D_j + \alpha D_{0j},\,b_0+T_j + \alpha T_{0j}\right),$$
-where $D_j=\sum_id_{ij}$, $T_j=\sum_it_{ij}$, $D_{0j}=\sum_id_{0ij}$, and $T_{j0}=\sum_it_{0ij}$.
-Even though there is a closed-form solution for the difference in gamma distributed random variables, we use Monte Carlo simulations to estimate the treatment difference. 
-The estimation of posterior chain of log-hazard rate comparing treatment and control groups is $\tilde{\lambda_{jT}} - \tilde{\lambda_{jT}}$, where $\lambda_{jT}$ is the posterior chain of log-hazard in the treatment group and $\lambda_C$ is the posterior chain of log-hazard in the control group.
-
-
-# Wrapper Function for Design and Analysis
-
-Unlike traditional R functions, the `bayesCT` package depends on pipe inputs with different wrapper functions. All the wrapper functions are illustrated below along with details on the arguments for the simulation and analysis.  
-
-* **piecewise_exponential** - wrapper function for specifying observations. Inputs: 
-    + **lambda_treatment** - hazard rate of the treatment group. Required input.
-    + **cutoff** - timepoint cutoff for hazard rate. Required input if * lambda_treatment* is a vector of length two or more.This is the same for the control arm.  
-    + **lambda_control** - hazard rate of the control group. Default value is NULL.
-    
-
-* **study_details** - wrapper function for specifying sample size, study length, interim looks, and loss to follow-up. Inputs:
-    + **total_sample_size** - sample size required to run the simulation 
-    + **study_period** - length of the study, i.e., the follow-up period
-    + **interim_look** - enrollment values where interim looks are carried out. Specify where the trials are stopped to check for early success or futility. For more details on the early stopping for futility or success, please see [https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#early-stopping-for-futility-or-success](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#early-stopping-for-futility-or-success). Each `interim_look` value must be smaller than `total_sample_size`. 
-    + **prop_loss_to_followup** - proportion of subjects loss to follow-up. Must be a value be 0 and 1. Default value is 0.10. 
-
-
-* **enrollment_rate** - wrapper function for specifying enrollment. Inputs: 
-    + **lambda** - enrollment rate(s) at each `time`. Specified as patients per day. Can be a scalar or vector. Default is 0.3, i.e. 0.3 patients per day. 
-    + **time** - determines the cut-off for the enrollment rates. Can be NULL, a scalar, or a vector. Default is NULL. For more details, please see  [https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#recruitment](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#recruitment).  
+* **enrollment_rate** - wrapper function for specifying enrollment. Inputs:
+    + **lambda** - enrollment rate(s), specified as patients per day. Can be a scalar or vector. Default is 0.3, i.e. 0.3 patients per day.
+    + **time** - times at which the enrollment rate changes. Can be NULL, a scalar, or a vector with length one less than **lambda**. Default is NULL. For more details, please see [https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#recruitment](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#recruitment).
 
 
 * **hypothesis** - wrapper function for both simulation and analysis. Inputs:
-    + **delta** - threshold difference between treatment and control groups or the threshold for single-arm trial (the default is set to 0). For non-inferiority trials, the difference must be < 0.  
-    + **prob_accept_ha** - probability of accepting alternative hypothesis. Default value is 0.95. 
-    + **futility_prob** - futility rate, i.e., $\omega$ in  [https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#futility](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#futility). The default is set to 0.10. To prevent the trial for stopping for futility, set the **futility_prob** to 0. 
-    + **expected_success_prob** - controls stopping early for success rate, i.e., $\Delta$ in https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#success](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#success). The default value is 0.90. To prevent the trial for stopping for early success, use 1.
-    + **alternative** - sign of the alternative hypothesis. Character string specifying one of "greater" $\lambda_{treatment} > \lambda_{control}$ (default), "less" $\lambda_{treatment} < \lambda_{control}$ or "two-sided" $\lambda_{treatment} \neq \lambda_{control}$.
+    + **delta** - margin for the log hazard ratio in a two-arm trial, or the performance goal for the survival probability $S_T(t^\ast)$ in a one-arm trial. The default value is 0, which is replaced by 0.5 in a one-arm trial.
+    + **futility_prob** - futility rate, i.e., $\omega$ in [https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#futility](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#futility). The default value is 0.05. To prevent the trial from stopping for futility, set **futility_prob** to 0.
+    + **prob_accept_ha** - probability of accepting the alternative hypothesis. Default value is 0.95.
+    + **expected_success_prob** - controls stopping early for success, i.e., $\Delta$ in [https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#expected-success](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#expected-success). The default value is 0.90. To prevent the trial from stopping early for success, use 1.
+    + **alternative** - direction of the alternative hypothesis. Character string specifying one of "greater" (default), "less" or "two-sided". See the hypotheses in the estimation section above.
 
 
-* **randomize** - wrapper function for specifying the randomization scheme. Inputs: 
-    + **block_size** - size of each enrollment block. 
-    + **randomization_ratio** - ratio of control to treatment, specified as a vector of length 2. For more details, see [https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#randomization-scheme](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#randomization-scheme).  
+* **randomize** - wrapper function for specifying the randomization scheme. Inputs:
+    + **block_size** - size of each randomization block. Default value is 2.
+    + **randomization_ratio** - ratio of control to treatment, specified as a vector of length 2. Default value is `c(1, 1)`. For more details, see [https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#randomization-scheme](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#randomization-scheme).
 
 
 * **impute** - wrapper function specifying imputation of outcomes at the interim looks. Inputs:
-    + **no_of_impute** - number of imputations. Used to impute outcomes for subjects potentially loss to follow-up when estimating the probability of stopping for early success and/or futility. In the case of the futility calculation, subjects not yet enrolled or imputed as well. Default value is 10 so that the vignette can be generated quickly. However, much larger values should be used in practice, e.g., 10000.
-    + **number_mcmc** - number of Monte Carlo iterations for sampling from posterior distributions during imputation. Default value is 10000.  
+    + **no_of_impute** - number of imputations used to estimate the probability of stopping for expected success and futility. Default value is 10000.
+    + **number_mcmc** - number of Monte Carlo draws from the posterior distribution in each analysis. Default value is 10000.
+
+    If `impute` is not used, 10 imputations and 10000 Monte Carlo draws are used.
+
+
+* **gamma_prior** - wrapper function for specifying the gamma prior of the hazard rates. Inputs:
+    + **a0** - shape parameter of the gamma prior. Default value is 0.1.
+    + **b0** - rate parameter of the gamma prior. Default value is 0.1.
+
 
 * **historical_survival** - wrapper function for specifying historical data, if available. This function should only be used when historical data is incorporated in the analysis or simulation. For more details on the method and computation, please see [https://CRAN.R-project.org/package=bayesDP](https://CRAN.R-project.org/package=bayesDP). Inputs:
-    + **time** - This is the follow up time, it could be right-censored.
-    + **treatment** - The treatment indicator, 0=control, 1=treatment.
-    + **event** - The status indicator for time, normally 0=alive, 1=dead.
+    + **time** - follow-up time of the historical subjects, which may be right-censored. Required input.
+    + **treatment** - treatment indicator of the historical subjects, 0 = control and 1 = treatment. Required input.
+    + **event** - event indicator of the historical subjects, 0 = censored and 1 = event. Required input.
     + **discount_function** - discount function to use for controlling the weight given to the historical data. Currently supports `weibull`, `scaledweibull`, and `identity`. The discount function `scaledweibull` scales the output of the Weibull CDF to have a max value of 1. The `identity` discount function uses the posterior probability directly as the discount weight. Default value is `"identity"`.
     + **alpha_max** - maximum weight the discount function can apply. Default is 1. For a two-arm trial, users may specify a vector of two values where the first value is used to weight the historical treatment group and the second value is used to weight the historical control group.
-    + **fix_alpha** - Should alpha be set to alpha_max? Default value is FALSE.
+    + **fix_alpha** - should alpha be set to alpha_max? Default value is FALSE.
     + **weibull_scale** - scale parameter of the Weibull discount function used to compute alpha, the weight parameter of the historical data. Default value is 0.135. For a two-arm trial, users may specify a vector of two values where the first value is used to estimate the weight of the historical treatment group and the second value is used to estimate the weight of the historical control group. Not used when `discount_function = "identity"`.
     + **weibull_shape** - shape parameter of the Weibull discount function used to compute alpha, the weight parameter of the historical data. Default value is 3. For a two-arm trial, users may specify a vector of two values where the first value is used to estimate the weight of the historical treatment group and the second value is used to estimate the weight of the historical control group. Not used when `discount_function = "identity"`.
-     + **method** - analysis method with respect to estimation of the weight parameter alpha. Default method `mc` estimates alpha for each Monte Carlo iteration. Alternate value `fixed` estimates alpha once and holds it fixed throughout the analysis.  See the the
-`bdpsurvival` vignette `vignette("bdpsurvival-vignette", package="bayesDP"` for more details.
-    
-    
+    + **method** - analysis method with respect to estimation of the weight parameter alpha. Default method `"fixed"` estimates alpha once and holds it fixed throughout the analysis. Alternate method `"mc"` estimates alpha for each Monte Carlo iteration. See the `bdpsurvival` vignette `vignette("bdpsurvival-vignette", package = "bayesDP")` for more details.
+
+
+* **data_survival** - wrapper function for inputting time-to-event data for the analysis. Inputs:
+    + **time** - follow-up time of each subject, which may be right-censored. Required input.
+    + **treatment** - treatment indicator, 0 = control and 1 = treatment. Required input.
+    + **event** - event indicator, 0 = censored and 1 = event. Required input.
+
 
 * **analysis** - wrapper function for analyzing a trial. Inputs:
-    + **input** - list of input to analyze the adaptive trial. 
-    + **type** - outcome type of the trial. Use `type="survival"` for a trial with time-to-event outcomes. 
+    + **input** - list of inputs to analyze the adaptive trial.
+    + **type** - outcome type of the trial. Use `type = "survival"` for a trial with time-to-event outcomes.
 
 
-* **simulate** - wrapper function for simulating trials. Should be used as the terminal end of the pipe. Inputs: 
+* **simulate** - wrapper function for simulating trials. Should be used as the terminal end of the pipe. Inputs:
     + **input** - list of inputs specifying the adaptive trial simulation set-up.
-    + **no_of_sim** - number of trials to simulate. Default value is 10000. 
+    + **no_of_sim** - number of trials to simulate. Default value is 10000.
 
+# Loss to follow-up
 
-# Design of Adaptive Trials
+In the simulation, `prop_loss_to_followup` determines the number of subjects who are lost to follow-up, i.e., `prop_loss_to_followup` $\times$ `total_sample_size` rounded up. These subjects are selected at random. Each of them drops out at a time $C$ drawn from a uniform distribution on $(0,$ `study_period`$)$, independently of the event time $T$. The observed follow-up time of a subject lost to follow-up is $\min(T, C)$, and the event is only observed if $T \leq C$. Thus, loss to follow-up is independent (non-informative) censoring. Subjects lost to follow-up remain in the analysis as censored observations. All other subjects are followed until the event or until `study_period`, whichever comes first.
 
-In the following section, we will discuss the design of adaptive trials using `bayesCT` for time-to-events outcomes. We illustrate an example for one-arm trial and two-arm trials using the wrapper functions described above. 
+# Design of adaptive trials
 
+In the following section, we will discuss the design of adaptive trials using `bayesCT` for time-to-event outcomes. We illustrate an example for one-arm trial and two-arm trials using the wrapper functions described above.
 
-## One-arm Trial
+## One-arm trial
 
-In the example below, we will illustrate how to compute power, type 1 error, and other clinical trial characteristics for an objective performance criterion (OPC) trial with hazard rates and hypothesis described as follows, 
-$$H_0: P(S_{treatment} > 70) \leq 0.5 \qquad H_A: P(S_{treatment} > 70) > 0.5.$$
+In the example below, we will illustrate how to compute power, type 1 error, and other characteristics for an objective performance criterion (OPC) (or performance goal; PG) trial with hypothesis described as follows,
 
-The most important wrapper functions are **study_details** and **survival_outcome** (especially since there are no default values).
+\[
+H_0: S_{treatment}(70) \leq 0.5 \qquad H_A: S_{treatment}(70) > 0.5,
+\]
 
-The piecewise constant hazard rates are simulated using 0.015 and 0.012 with the cutpoint at time 30. The total sample size is 200 with a study length of 70 days. A 10% loss to follow up is assumed. Based on this information, the adaptive trials are simulated 2 times to obtain the following output (**NOTE**:  for the purpose of reproducing the vignette quickly, we reduce the number of simulations to 5, you should use a much larger value, e.g., 10000). The aforementioned inputs were chosen for illustration purposes only.
+where $S_{treatment}(70)$ is the probability of being event-free 70 days after enrollment and 0.5 is the performance goal.
+
+The most important wrapper functions are `study_details` and `survival_outcome` since they contain the inputs that must be specified.
+
+The time-to-event outcomes are simulated using piecewise constant hazard rates of 0.010 and 0.006 with the cutpoint at day 30, i.e., $S_{treatment}(70) = \exp(-(0.010 \times 30 + 0.006 \times 40)) = 0.58$. The total sample size is 200 and each subject is followed for 70 days. A 10% loss to follow-up is assumed. Based on this information, the adaptive trials are simulated 2 times to obtain the following output (**Note:** for the purpose of generating the vignette quickly, we reduce the number of simulations to 2, you should use a much larger value, e.g., 10,000). With 2 simulations, the power and type I error in the output are not meaningful. The aforementioned inputs were chosen for illustration purposes only.
 
 ```{r opcminimum}
-value <- survival_outcome(hazard_treatment = c(0.012, 0.008), 
+value <- survival_outcome(hazard_treatment = c(0.010, 0.006),
                           cutpoint         = 30) %>%
-  study_details(total_sample_size     = 200, 
+  study_details(total_sample_size     = 200,
                 study_period          = 70,
                 interim_look          = NULL,
-                prop_loss_to_followup = 0.1) 
- 
-				
+                prop_loss_to_followup = 0.10)
+
 # Simulate 2 trials
 output <- value %>%
   simulate(no_of_sim = 2)
@@ -161,41 +247,44 @@ output <- value %>%
 str(output)
 ```
 
+Since the hypothesis wrapper function is not used, the default `delta = 0` is replaced by the performance goal 0.5 and the default alternative `"greater"` is used, i.e., the hypothesis above. The `simulate` function simulates the trials under two scenarios. The power is computed with the hazard rates in `survival_outcome`. The type I error is computed with the hazard rates of the treatment group multiplied by a constant so that $S_{treatment}(70) = 0.5$, i.e., at the boundary of the null hypothesis, with the rest of the design unchanged. The output `est_final` is the posterior mean of $S_{treatment}(70)$ and `post_prob_accept_alternative` is the posterior probability of the alternative hypothesis in each trial.
 
-
-To allow for early stopping for success or futility, we can add interim looks to the design. We'll check for success or futility at the enrollment of the 600th, 700th and 800th subject. Upon adding this interim look requirement, the trial is simulated 2 times to obtain the output. 
-
+To allow for early stopping for success or futility, we can add interim looks to the design. We'll check for success or futility at the enrollment of the 150th subject. At the interim look, subjects who are still in follow-up are censored at the time since their enrollment, and the posterior distribution of the hazard rates is computed. For each imputation, a draw is taken from the posterior distribution of the hazard rates and the event times of the subjects still in follow-up are imputed using `pw_exp_impute`; the probability of expected success is the proportion of imputations in which the alternative hypothesis is accepted. For the futility rule, the outcomes of the subjects not yet enrolled are also simulated using `pw_exp_sim`, so that the probability of success is computed at the maximum sample size. If the trial stops at the interim look, enrollment stops and the final analysis uses the complete follow-up of the enrolled subjects. Upon adding this interim look requirement, the trial is simulated 2 times to obtain the output.
 
 ```{r opcinterimlook}
 # Adding interim looks
 value <- value %>%
-  study_details(total_sample_size     = 200, 
+  study_details(total_sample_size     = 200,
                 study_period          = 70,
-                interim_look          = 180,
+                interim_look          = 150,
                 prop_loss_to_followup = 0.10)
 
 # Simulate 2 trials
-output <- value %>% 
+output <- value %>%
   simulate(no_of_sim = 2)
 
 # Structure of the simulation output
 str(output)
 ```
 
-Patient enrollment is assumed to follow a Poisson process. The default enrollment rate is 0.3 patients per day. In this simulation we'll introduce a step-wise Poisson process with rate $\lambda$ as follows:
+The `power` data frame gives the cumulative power at each look and `N_enrolled` gives the number of subjects enrolled when each trial stopped. The outputs `stop_expect_success` and `stop_futility` indicate whether each trial stopped early for expected success or for futility.
 
-\[  \lambda = \left\{
+Patient enrollment is assumed to follow a Poisson process. The default enrollment rate is 0.3 patients per day. In this simulation we'll introduce a step-wise Poisson process with a knot at day 40, so that the rate $\lambda_d$ used on day $d$ of the enrollment process is
+
+\[
+\lambda_d = \left\{
 \begin{array}{ll}
-      0.25 & \text(time) \in [0, 40) \\
-      0.8 & \text(time) \in [40, \infty) \\
-\end{array} 
-\right. \]
+      0.25 & d = 1, \ldots, 41 \\
+      0.8 & d \geq 42 \\
+\end{array}
+\right.
+\]
 
-This enrollment scheme is illustrated below. 
+That is, the first rate is used up to and including the day after the knot, and the knot is counted from the first day of the enrollment process. For more details, please see [https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#recruitment](https://thevaachandereng.github.io/bayesCT/articles/bayesCT.html#recruitment). This enrollment scheme is illustrated below.
 
 ```{r opcenrollment}
 value <- value %>%
-  enrollment_rate(lambda = c(0.25, 0.8), 
+  enrollment_rate(lambda = c(0.25, 0.8),
                   time   = 40)
 
 output <- value %>%
@@ -204,18 +293,17 @@ output <- value %>%
 str(output)
 ```
 
-The hypothesis is an important wrapper function which controls the probability of futility, probability of accepting the alternative hypothesis, probability of early success, the alternative hypothesis, and the treatment difference margin.
- 
+The hypothesis is an important wrapper function which controls the probability of futility, probability of accepting the alternative hypothesis, probability of early success, the alternative hypothesis, and the performance goal.
 
-We'll further set the futility probability to 0.05, the expected success probability for early stopping to 0.90, and the final probability of accepting the alternative to 0.95. The alternative is `"less"` due to the hypothesis function specified above.  
+In an OPC trial, `delta` is the performance goal for the survival probability at the end of follow-up, here $S_{treatment}(70)$. We'll set `delta = 0.50` explicitly, which is the same as the default. The alternative is `"greater"` due to the hypothesis specified above, i.e., fewer events than the performance goal. We'll further set the futility probability to 0.05, the expected success probability for early stopping to 0.90, and the final probability of accepting the alternative to 0.95.
 
 ```{r opchypo}
 value <- value %>%
-  hypothesis(delta                  = 0.50,
-             futility_prob          = 0.05,
-             prob_accept_ha         = 0.95,
-             expected_success_prob  = 0.90,
-             alternative            = "less")
+  hypothesis(delta                 = 0.50,
+             futility_prob         = 0.05,
+             prob_accept_ha        = 0.95,
+             expected_success_prob = 0.90,
+             alternative           = "greater")
 
 output <- value %>%
   simulate(no_of_sim = 2)
@@ -223,11 +311,11 @@ output <- value %>%
 str(output)
 ```
 
-Next, we'll illustrate imputations for imputing outcomes for subjects loss to follow up. We'll carry out 10 imputations and draw 2000 values from the posterior of each imputation. 
+Next, we'll set the number of imputations used at the interim look. We'll carry out 10 imputations and draw 2000 values from the posterior distribution in each analysis.
 
 ```{r opcimpute}
 value <- value %>%
-  impute(no_of_impute = 10, 
+  impute(no_of_impute = 10,
          number_mcmc  = 2000)
 
 output <- value %>%
@@ -236,12 +324,12 @@ output <- value %>%
 str(output)
 ```
 
-The default non-informative gamma prior used in the simulation is $\mathcal{G}amma(.1, .1)$. In our OPC trial simulation, we'll change the default to $\mathcal{G}amma(.2, .2)$. This will increase the weight of the non-informative prior in the simulation. This non-informative gamma prior is implemented using gamma_prior wrapper function.
+The default non-informative gamma prior used in the simulation is $\mathcal{G}amma(0.1, 0.1)$. In our OPC trial simulation, we'll change the default to $\mathcal{G}amma(0.2, 0.2)$, which adds the equivalent of 0.2 events and 0.2 days of exposure to each interval. This non-informative gamma prior is implemented using the `gamma_prior` wrapper function.
 
 ```{r opcprior}
 value <- value %>%
-  gamma_prior(a0 = .2, 
-             b0 = .2)
+  gamma_prior(a0 = 0.2,
+              b0 = 0.2)
 
 output <- value %>%
   simulate(no_of_sim = 2)
@@ -249,114 +337,118 @@ output <- value %>%
 str(output)
 ```
 
-Historical data is not required to compute the simulation. However, if historical data is available, it can be incorporated into the analysis using the discount prior approach as implemented in the `bayesDP` R package. 
- 
-In our OPC trial, we'll illustrate historical data incorporation. We'll simulate the historical data as follows. 
+Historical data is not required to compute the simulation. However, if historical data is available, it can be incorporated into the analysis using the discount prior approach as implemented in the `bayesDP` R package.
 
-```{r}
-hist_data <- data.frame(time      = rexp(100, 0.011),
-                        event     = rbinom(100, 1, 0.8),
+In our OPC trial, we'll illustrate historical data incorporation. We'll simulate historical data on 100 subjects who received the treatment, with hazard rates of 0.011 and 0.007 and 70 days of follow-up.
+
+```{r opchistdata}
+hist_sim <- pw_exp_sim(hazard   = c(0.011, 0.007),
+                       n        = 100,
+                       maxtime  = 70,
+                       cutpoint = 30)
+
+hist_data <- data.frame(time      = hist_sim$time,
+                        event     = hist_sim$event,
                         treatment = rep(1, 100))
 
 str(hist_data)
 ```
 
-
-
-We'll incorporate this historical data using the Weibull discount function. 
-For more details on the historical data incorporation method and computation, please see [https://CRAN.R-project.org/package=bayesDP](https://CRAN.R-project.org/package=bayesDP). 
+We'll incorporate this historical data using the Weibull discount function. For more details on the historical data incorporation method and computation, please see [https://CRAN.R-project.org/package=bayesDP](https://CRAN.R-project.org/package=bayesDP).
 
 ```{r opchist}
 value <- value %>%
-  historical_survival(time              = hist_data$time, 
+  historical_survival(time              = hist_data$time,
                       treatment         = hist_data$treatment,
                       event             = hist_data$event,
                       discount_function = "weibull",
-                      alpha_max         = 1, 
+                      alpha_max         = 1,
                       fix_alpha         = FALSE,
-                      weibull_scale     = 0.135, 
+                      weibull_scale     = 0.135,
                       weibull_shape     = 3,
-                      method            = "mc")
+                      method            = "fixed")
 
 output <- value %>%
   simulate(no_of_sim = 2)
 
 str(output)
 ```
-he above flow was for illustrative purposes. Instead of inputting parameters step by step, the trial parameters can be filled in all at once as illustrated below. The pipe function connects all inputs together and the trial is simulated 2 times to obtain results. 
 
+The above flow was for illustrative purposes. Instead of inputting parameters step by step, the trial parameters can be filled in all at once as illustrated below. The pipe function connects all inputs together and the trial is simulated 2 times to obtain results.
 
 ```{r opcoverall}
-value <- survival_outcome(hazard_treatment = c(0.012, 0.008), 
+value <- survival_outcome(hazard_treatment = c(0.010, 0.006),
                           cutpoint         = 30) %>%
-  enrollment_rate(lambda = c(0.25, 0.8), 
+  enrollment_rate(lambda = c(0.25, 0.8),
                   time   = 40) %>%
-  study_details(total_sample_size     = 200, 
+  study_details(total_sample_size     = 200,
                 study_period          = 70,
-                interim_look          = 180,
+                interim_look          = 150,
                 prop_loss_to_followup = 0.10) %>%
-  hypothesis(delta                  = 0.50,
-             futility_prob          = 0.05,
-             prob_accept_ha         = 0.95,
-             expected_success_prob  = 0.90,
-             alternative            = "less") %>%
-  impute(no_of_impute = 10, 
+  hypothesis(delta                 = 0.50,
+             futility_prob         = 0.05,
+             prob_accept_ha        = 0.95,
+             expected_success_prob = 0.90,
+             alternative           = "greater") %>%
+  impute(no_of_impute = 10,
          number_mcmc  = 2000) %>%
-  gamma_prior(a0 = .2,
-              b0 = .2) %>%
-   historical_survival(time             = hist_data$time, 
+  gamma_prior(a0 = 0.2,
+              b0 = 0.2) %>%
+  historical_survival(time              = hist_data$time,
                       treatment         = hist_data$treatment,
                       event             = hist_data$event,
                       discount_function = "weibull",
-                      alpha_max         = 1, 
+                      alpha_max         = 1,
                       fix_alpha         = FALSE,
-                      weibull_scale     = 0.135, 
+                      weibull_scale     = 0.135,
                       weibull_shape     = 3,
-                      method            = "mc") %>%
+                      method            = "fixed") %>%
   simulate(no_of_sim = 2)
 
 str(value)
 ```
 
+## Two-arm trial
 
+In this section, we will illustrate how to perform the design of a two-arm trial without incorporating historical data. The example will compute the type 1 error, power, and other outputs for a superiority trial in which the treatment is expected to reduce the hazard of the event. The study hypothesis is
 
-## Two-arm Trial
-In this section, we will illustrate how to perform the design of a two-arm trial without the incorporation of historical data. The example will compute the type 1 error, power, and other outputs for a superiority trial. The study hypothesis is 
-$$H_0: \lambda_{treatment} - \lambda_{control} \geq 0 \qquad H_A: \lambda_{treatment} - \lambda_{control} < 0.$$
+\[
+H_0: \log(\lambda_{treatment}/\lambda_{control}) \geq 0 \qquad H_A: \log(\lambda_{treatment}/\lambda_{control}) < 0,
+\]
 
-Unlike the OPC trial above, we will not include interim looks. The hazard rates of the treatment group are 0.01 and 0.012 and the hazard rates for the control group are 0.015 and 0.017 with a cutpoint at 25 days. The total sample size is 250 with a study length of 30 days. A 10% loss to follow up is assumed. The following code simulates a trial 2 times using the piping procedure.
+i.e., `delta = 0` and `alternative = "less"`.
 
-```{r twoarmall}
-value <- survival_outcome(hazard_treatment = c(0.01, 0.012),
-                          hazard_control   = c(0.015, 0.017),
+The hazard rates of the treatment group are 0.010 and 0.008 and the hazard rates of the control group are 0.015 and 0.012, with a cutpoint at day 25. Thus, the hazard ratio is $2/3$ in both intervals, i.e., a log hazard ratio of $\log(2/3) = -0.41$. The total sample size is 250 and each subject is followed for 100 days. A 10% loss to follow-up is assumed. Subjects are enrolled at a rate of 0.8 patients per day and randomized 1:1 using block sizes of 4 and 6. We'll check for success or futility at the enrollment of the 200th subject, using 10 imputations. The following code simulates a trial 2 times using the piping procedure.
+
+```{r twoarmoverall}
+value <- survival_outcome(hazard_treatment = c(0.010, 0.008),
+                          hazard_control   = c(0.015, 0.012),
                           cutpoint         = 25) %>%
-  study_details(total_sample_size     = 250, 
+  study_details(total_sample_size     = 250,
                 study_period          = 100,
-                interim_look          = NULL,
+                interim_look          = 200,
                 prop_loss_to_followup = 0.10) %>%
   hypothesis(delta                 = 0,
-             futility_prob         = 0,
+             futility_prob         = 0.05,
              prob_accept_ha        = 0.95,
-             expected_success_prob = 1,
+             expected_success_prob = 0.90,
              alternative           = "less") %>%
-  impute(no_of_impute = 25, 
-         number_mcmc  = 5000) %>%
-  enrollment_rate(lambda = c(0.8), 
-                  time = NULL) %>%
-  randomize(block_size          = c(4, 6), 
+  enrollment_rate(lambda = 0.8,
+                  time   = NULL) %>%
+  randomize(block_size          = c(4, 6),
             randomization_ratio = c(1, 1)) %>%
+  impute(no_of_impute = 10,
+         number_mcmc  = 2000) %>%
   simulate(no_of_sim = 2)
 
 str(value)
 ```
 
-
-
+In a two-arm trial, `est_final` is the posterior mean of the log hazard ratio. The type I error is computed with the hazard rates of the treatment group set to $\exp(-\delta)$ times the hazard rates of the control group (for `alternative = "less"`), i.e., at the boundary of the null hypothesis. Here, `delta = 0`, so the type I error is computed with equal hazard rates in both groups. A non-inferiority design is specified with a negative `delta`; for example, `delta = -log(1.3)` with `alternative = "less"` tests whether the hazard ratio is below 1.3.
 
 # Analysis
 
-In this section, we will demonstrate how to run an adaptive Bayesian trial using **bayesCT**. A sample dataset is provided in the package. 
-The dataset **survivaldata** contains the results of 100 subjects from a two-arm trial with time-to-event outcomes.
+In this section, we will demonstrate how to run an adaptive Bayesian trial using `bayesCT`. A sample dataset is provided in the package. The dataset `survivaldata` contains the results of 100 subjects (50 in each group) from a two-arm trial with time-to-event outcomes. The `event` column is 1 for an event and 0 for a censored follow-up time.
 
 ```{r data}
 data(survivaldata)
@@ -364,37 +456,77 @@ data(survivaldata)
 head(survivaldata)
 ```
 
-The minimum input needed to run an adaptive Bayesian trial is the data itself. The **data_survival** input allows the input of the data. The treatment group (0 for control, 1 for treatment) and time input are essential for the analysis. However, if the event input is not provided, the function assumes the events have occurred. A default analysis is carried out below. 
+The minimum input needed to run an adaptive Bayesian trial is the data itself. The `data_survival` input allows the input of the data. The follow-up time, the treatment group (0 for control, 1 for treatment) and the event indicator are required for the analysis. A default analysis is carried out below.
 
 ```{r analysisdata}
-input <- data_survival(time       = survivaldata$time,
-                       treatment  = survivaldata$treatment,
-                       event      = survivaldata$event)
+input <- data_survival(time      = survivaldata$time,
+                       treatment = survivaldata$treatment,
+                       event     = survivaldata$event)
 
 out <- input %>%
   analysis(type = "survival")
 
 str(out)
 ```
+
+Without the hypothesis wrapper function, the analysis uses `delta = 0` and `alternative = "greater"`, so `post_prob_accept_alternative` is the posterior probability that the log hazard ratio is greater than 0, i.e., that the treatment group has more events. The posterior mean of the log hazard ratio (`est_final`) is negative, hence this probability is small.
+
+To compute the probability of expected success, subjects who are censored before the median observed follow-up time (`surv_time` in `survival_analysis`) are treated as still in follow-up. Their event times are imputed using `pw_exp_impute` and censored at that time, and the alternative hypothesis is tested in each imputed dataset. `N_complete` is the number of subjects who are not imputed. Subjects who have not yet been enrolled are not imputed for time-to-event outcomes, so `stop_expected_success` and `stop_futility` are both based on the imputed outcomes of the enrolled subjects. The final posterior probability `post_prob_accept_alternative` uses the observed data.
+
 We'll now illustrate using piping to carry out the complete analysis. First, we'll assume the following hypothesis:
-$$H_0:\theta_{treatment} - \theta_{control} <= 0.02 \quad H_A: \theta_{treatment} - \theta_{control} > 0.02$$
-The delta and alternative used to analyze the trial is 0.02 and "greater" respectively. The probability of accepting the alternative is 0.95, the probability of stopping for futility is 0.05, and the probability of stopping for success is 0.90. We will carry out imputations on subjects loss to follow up. Additionally, we will incorporate historical data on the treatment arm.
+
+\[
+H_0: \log(\lambda_{treatment}/\lambda_{control}) \geq 0 \qquad H_A: \log(\lambda_{treatment}/\lambda_{control}) < 0
+\]
+
+The delta and alternative used to analyze the trial are 0 and `"less"`, respectively. The probability of accepting the alternative is 0.95, the probability of stopping for futility is 0.05, and the probability of stopping for success is 0.90. We will carry out 50 imputations on subjects who are still in follow-up and use a $\mathcal{G}amma(0.2, 0.2)$ prior.
 
 ```{r analysisall}
-out <- data_survival(time       = survivaldata$time,
-                     treatment  = survivaldata$treatment,
-                     event      = survivaldata$event) %>%
-  hypothesis(delta                 = 0.02, 
-             futility_prob         = 0.05, 
+input <- data_survival(time      = survivaldata$time,
+                       treatment = survivaldata$treatment,
+                       event     = survivaldata$event) %>%
+  hypothesis(delta                 = 0,
+             futility_prob         = 0.05,
              prob_accept_ha        = 0.95,
              expected_success_prob = 0.90,
              alternative           = "less") %>%
-  impute(no_of_impute = 50, 
+  impute(no_of_impute = 50,
          number_mcmc  = 10000) %>%
-  gamma_prior(a0 = .2, 
-              b0 = .2) %>%
+  gamma_prior(a0 = 0.2,
+              b0 = 0.2)
+
+out <- input %>%
   analysis(type = "survival")
 
 str(out)
-
 ```
+
+Additionally, we can incorporate historical data on the control group. We'll simulate historical data on 100 control subjects with a constant hazard rate of 0.035 and 60 days of follow-up, and incorporate it using the identity discount function.
+
+```{r analysishist}
+hist_sim <- pw_exp_sim(hazard  = 0.035,
+                       n       = 100,
+                       maxtime = 60)
+
+hist_control <- data.frame(time      = hist_sim$time,
+                           event     = hist_sim$event,
+                           treatment = rep(0, 100))
+
+out <- input %>%
+  historical_survival(time              = hist_control$time,
+                      treatment         = hist_control$treatment,
+                      event             = hist_control$event,
+                      discount_function = "identity",
+                      alpha_max         = 1,
+                      fix_alpha         = FALSE,
+                      weibull_scale     = 0.135,
+                      weibull_shape     = 3,
+                      method            = "fixed") %>%
+  analysis(type = "survival")
+
+str(out)
+```
+
+The output `alpha_discount` is the weight given to the historical control data. When historical data is present, the median observed follow-up time used for the imputation is computed from the current and historical data together.
+
+For a one-arm trial, i.e., data with no control subjects, the analysis evaluates the survival probability $S_T(t^\ast)$ at the median observed follow-up time, and the default `delta = 0` is replaced by 0.5. This time point is not set by any of the wrapper functions, so it generally differs from the `study_period` used in the design.

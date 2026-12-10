@@ -1,0 +1,448 @@
+---
+title: "Linear Regression Model"
+author: "Thevaa Chandereng, Donald Musgrove, Graeme L. Hickey"
+output:
+  github_document:
+    toc: true
+    fig_width: 10.08
+    fig_height: 6
+  rmarkdown::html_vignette:
+    toc: true
+    fig_width: 10.08
+    fig_height: 6
+tags: [r, linear-model]
+vignette: >
+  \usepackage[utf8]{inputenc}
+  %\VignetteIndexEntry{Linear Regression Model}
+  %\VignetteEncoding{UTF-8}
+  %\VignetteEngine{knitr::rmarkdown}
+editor_options:
+  chunk_output_type: console
+---
+
+
+```{r setup, echo=FALSE, results="hide"}
+knitr::opts_chunk$set(comment = "#>", collapse = TRUE)
+suppressWarnings(RNGversion("3.5.0"))
+set.seed(28999)
+```
+
+```{r, echo=FALSE, message=FALSE}
+library(bayesCT)
+```
+
+# Introduction
+
+The purpose of this vignette is to introduce how to simulate and analyze a two-arm Bayesian clinical trial with a continuous outcome when the comparison of the treatment and control groups is adjusted for covariates, e.g., the baseline value of the outcome or age. The normal outcome functions in `bayesCT` compare the mean outcomes without covariates (see `vignette("normal", package = "bayesCT")`). When covariate adjustment is needed, we use the linear regression model implemented in the `bdplm` function of the `bayesDP` package, which is installed with `bayesCT`. As in the rest of `bayesCT`, available historical data can be used as an informative prior through the discount prior approach. The `bayesCT` functions `randomization` and `enrollment` are used to build the trial itself, i.e., the treatment assignment and the enrollment times.
+
+The estimation is carried out in three steps:
+
+1. Estimation of the historical data weight, denoted $\hat{\alpha}$, via the discount function.
+2. Estimation of the posterior distribution of the current data, conditional on the historical data weighted by $\hat{\alpha}$.
+3. Estimation of the posterior treatment difference, i.e., treatment versus control.
+
+Throughout this vignette, there are four sources of data: the current treatment and current control data from the trial being designed or analyzed, and the historical treatment and historical control data from a previous study. **Note:** `bdplm` currently only supports a two-arm trial in which all four sources of data are present.
+
+# Estimation of treatment difference
+
+## Linear regression model
+
+Let $y_i$ denote the outcome of the $i$th subject in the current data, $i = 1, \dots, N$. The analysis model is
+
+\[
+y_i = \beta_0 + \beta_1 I(treatment_i) + x_{2i}\beta_2 + \cdots + x_{mi}\beta_m + \varepsilon_i, \qquad \varepsilon_i \sim \mathcal{N}ormal\left(0,\,\sigma^2\right),
+\]
+
+where $I(treatment_i)$ indicates whether subject $i$ is in the treatment group, $\beta_0$ is the intercept, $\beta_1$ is the treatment difference adjusted for the covariates, $x_{ji}$ is the $j$th covariate with effect $\beta_j$, $j = 2, \dots, m$, and $\sigma^2$ is the error variance. Without covariates, $\beta_1$ is the difference in mean outcomes, $\mu_T - \mu_C$, as for normal outcomes in `vignette("normal", package = "bayesCT")`.
+
+To place a prior on the mean outcome of each group, the model is reparameterized as
+
+\[
+y_i = \beta_0^{\ast} I(control_i) + \beta_1^{\ast} I(treatment_i) + x_{2i}\beta_2 + \cdots + x_{mi}\beta_m + \varepsilon_i,
+\]
+
+where $I(control_i) = 1 - I(treatment_i)$, so that $\beta_0 = \beta_0^{\ast}$ and $\beta_1 = \beta_1^{\ast} - \beta_0^{\ast}$. Here, $\beta_0^{\ast}$ and $\beta_1^{\ast}$ are the mean outcomes of the control and treatment groups when all covariates are zero. The `bdplm` function centers each covariate at its mean in the combined current and historical data before fitting the model, so that $\beta_0^{\ast}$ and $\beta_1^{\ast}$ are the group means at the average covariate values. The intercept is then transformed back to the original covariate scale. The treatment difference and the covariate effects are not changed by the centering, so the covariates do not need to be centered by the user.
+
+## Historical data weight
+
+The weight of the historical data, $\hat{\alpha}$, is estimated separately for the treatment and control groups. For each group, the current and historical data of that group are combined and the following model is fit
+
+\[
+y_i = \tilde{\beta}_0 + \tilde{\beta}_1 I(historical_i) + x_{2i}\tilde{\beta}_2 + \cdots + x_{mi}\tilde{\beta}_m + \varepsilon_i, \qquad \varepsilon_i \sim \mathcal{N}ormal\left(0,\,\sigma^2\right),
+\]
+
+where $I(historical_i)$ indicates whether subject $i$ is from the historical data. Thus, $\tilde{\beta}_1$ is the difference between the historical and current data adjusted for the covariates. Let $\boldsymbol{y}$ and $\boldsymbol{y}_0$ denote the current and historical outcomes, respectively. Under vague (flat) priors, the posterior probability $p_1 = Pr\left(\tilde{\beta}_1 > 0 \mid \boldsymbol{y}, \boldsymbol{y}_0\right)$ is estimated using Monte Carlo simulations, and the comparison of the current and historical data is
+
+\[
+p = \left\{
+\begin{array}{ll}
+      2p_1 & p_1 \leq 0.5 \\
+      2(1 - p_1) & p_1 > 0.5 \\
+\end{array}
+\right.
+\]
+
+A value of $p$ close to 0 indicates that the current and historical data do not agree. The weight of the historical data is
+
+\[
+\hat{\alpha} = \alpha_{max} \cdot W\left(p,\, w\right),
+\]
+
+where $W$ is the discount function with parameters $w$ and $\alpha_{max}$ is the maximum weight (`alpha_max`, default 1). The discount function is chosen with the `discount_function` input:
+
+* `identity` (default): $W(p) = p$.
+* `weibull`: the Weibull cumulative distribution function (CDF), $W(p) = 1 - \exp\left\{-\left(p / w_{scale}\right)^{w_{shape}}\right\}$, where the scale and shape are set with `weibull_scale` (default 0.135) and `weibull_shape` (default 3).
+* `scaledweibull`: the Weibull CDF divided by its value at 1, i.e., $W(p) / W(1)$, so that the maximum weight is $\alpha_{max}$.
+
+Setting `fix_alpha = TRUE` fixes the weight at $\hat{\alpha} = \alpha_{max}$ instead of using the discount function. With `method = "fixed"`, $\hat{\alpha}$ is estimated once and held fixed in the analysis. With `method = "mc"` (the default of `bdplm`), the comparison is computed at each Monte Carlo iteration as
+
+\[
+p = 2\left(1 - \Phi\left(\frac{|\tilde{\beta}_1|}{\sigma_{\tilde{\beta}_1}}\right)\right),
+\]
+
+where $\tilde{\beta}_1$ and $\sigma_{\tilde{\beta}_1}$ are Monte Carlo draws of the historical difference and its standard deviation, and $\Phi$ is the standard normal CDF. This gives a distribution of $\hat{\alpha}$ values instead of a single value. The `bayesCT` functions use `method = "fixed"` by default, and we use it throughout this vignette. For more details on the computation of $\hat{\alpha}$, please refer to the vignettes of the `bayesDP` package available at [https://CRAN.R-project.org/package=bayesDP](https://CRAN.R-project.org/package=bayesDP), in particular `vignette("bdplm-vignette", package = "bayesDP")`.
+
+## Posterior distribution
+
+Let $\boldsymbol{\beta} = \left(\beta_0^{\ast}, \beta_1^{\ast}, \beta_2, \dots, \beta_m\right)^T$ and let $\mathbf{X}$ denote the design matrix of the current data. The model can be written as
+
+\[
+\begin{array}{rcl}
+  \boldsymbol{y} & \sim & \mathcal{N}ormal\left(\mathbf{X}\boldsymbol{\beta},\, \sigma^2\mathbf{I}_N\right),\\
+  \\
+  \boldsymbol{\beta} & \sim & \mathcal{N}ormal\left(\boldsymbol{\mu}_{\beta},\, \boldsymbol{\Sigma}_{\beta}\right),
+\end{array}
+\]
+
+where $\boldsymbol{\mu}_{\beta} = \left(\mu_0, \mu_1, \mu_2, \dots, \mu_m\right)^T$ and $\boldsymbol{\Sigma}_{\beta} = diag\left(\tau_0^2/(\hat{\alpha}_C + \epsilon),\, \tau_1^2/(\hat{\alpha}_T + \epsilon),\, \tau_2^2/\epsilon, \dots, \tau_m^2/\epsilon\right)$ with $\epsilon = 10^{-12}$. Here, $\hat{\alpha}_C$ and $\hat{\alpha}_T$ are the weights of the historical control and historical treatment data, and $\epsilon$ keeps the prior variances finite when a weight is 0. The prior means $\mu_0$ and $\mu_1$ and standard deviations $\tau_0$ and $\tau_1$ of the group means are the estimates and standard errors from a linear regression of the historical data, unless they are given with the `prior_control_effect`, `prior_treatment_effect`, `prior_control_sd` and `prior_treatment_sd` inputs. When $\hat{\alpha} = 1$, the historical data are fully incorporated, and as $\hat{\alpha}$ goes to 0, the prior of the group mean becomes flat. The covariate effects have prior means `prior_covariate_effect` (default 0) and prior standard deviations `prior_covariate_sd` (default 10,000). Since their prior variances are divided by $\epsilon$, the covariate priors are effectively flat, so the covariate effects are estimated from the current data. With `method = "mc"`, the covariate priors are given a weight of exactly 0.
+
+Conditional on $\sigma^2$, the posterior distribution of the regression coefficients is
+
+\[
+\boldsymbol{\beta} \mid \boldsymbol{y}, \sigma^2 \; \sim \; \mathcal{N}ormal\left(\hat{\boldsymbol{\beta}},\, \mathbf{V}_{\beta}\right),
+\]
+
+where
+
+\[
+\mathbf{V}_{\beta} = \left(\frac{1}{\sigma^2}\mathbf{X}^T\mathbf{X} + \boldsymbol{\Sigma}_{\beta}^{-1}\right)^{-1}, \qquad \hat{\boldsymbol{\beta}} = \mathbf{V}_{\beta}\left(\frac{1}{\sigma^2}\mathbf{X}^T\boldsymbol{y} + \boldsymbol{\Sigma}_{\beta}^{-1}\boldsymbol{\mu}_{\beta}\right).
+\]
+
+The marginal posterior distribution of $\sigma^2$ is
+
+\[
+\pi\left(\sigma^2 \mid \boldsymbol{y}\right) \; \propto \; \left(\frac{1}{\sigma^2}\right)^{N/2 + 1} \left|\mathbf{V}_{\beta}\right|^{1/2} \exp\left\{-\frac{1}{2}\left[\frac{1}{\sigma^2}\left(\boldsymbol{y} - \mathbf{X}\hat{\boldsymbol{\beta}}\right)^T\left(\boldsymbol{y} - \mathbf{X}\hat{\boldsymbol{\beta}}\right) + \left(\hat{\boldsymbol{\beta}} - \boldsymbol{\mu}_{\beta}\right)^T\boldsymbol{\Sigma}_{\beta}^{-1}\left(\hat{\boldsymbol{\beta}} - \boldsymbol{\mu}_{\beta}\right)\right]\right\},
+\]
+
+which does not have a known distribution, since both $\mathbf{V}_{\beta}$ and $\hat{\boldsymbol{\beta}}$ depend on $\sigma^2$. Thus, `bdplm` evaluates the marginal posterior on a grid of `number_mcmc_sigmagrid` values of $\sigma^2$ and samples `number_mcmc_sigma` values with probability proportional to the marginal posterior. For each sampled value of $\sigma^2$, $\boldsymbol{\beta}$ is drawn from the normal distribution above, giving a total of `number_mcmc_beta` posterior draws.
+
+The posterior draws of the treatment difference are $\beta_1 = \beta_1^{\ast} - \beta_0^{\ast}$. The posterior probability of the alternative hypothesis is estimated as the proportion of posterior draws with $\beta_1 > \delta$, where $\delta$ is the margin. When a lower outcome is better, it is the proportion of posterior draws with $\beta_1 < -\delta$, as for the `"less"` alternative in the rest of `bayesCT`.
+
+# Functions for design and analysis
+
+Unlike the binomial, normal and time-to-event outcomes, there are no pipe wrapper functions for the linear regression model in `bayesCT`. The analysis is carried out with `bdplm` directly, and the trial is built with the `bayesCT` functions below. The key functions are:
+
+* `randomization`: treatment assignment using block randomization. The allocation is given in the order `c(control, treatment)` and the function returns 0 for control and 1 for treatment.
+* `enrollment`: enrollment times (in days) from a Poisson process, with a step-wise rate if needed.
+* `bdplm`: estimating the historical data weight and the posterior distribution of the linear regression model (from `bayesDP`).
+* `print`: printing the posterior means of the coefficients and the historical data weights of a `bdplm` fit (from `bayesDP`).
+
+The output of `bdplm` is a list with the following components:
+
+* `posterior`: a data frame of the posterior draws of the intercept, the treatment difference (`treatment`), the covariate effects, and the error standard deviation (`sigma`).
+* `alpha_discount`: the weight of the historical data for the treatment and control groups. With `method = "fixed"`, there is one value for each group. With `method = "mc"`, there is one value for each Monte Carlo iteration.
+* `estimates`: the posterior means (`coefficients`) and posterior standard deviations (`se`) of the intercept, the treatment difference, the covariate effects and `sigma`.
+* `args1`: the function call and the combined data used in the fit.
+
+The data are input as two data frames, `data` for the current data and `data0` for the historical data, which must have matching column names. Each data frame must have a binary column named `treatment` (1 for treatment, 0 for control). The model is given as a formula, e.g., `outcome ~ treatment + baseline + age`, and must include an intercept. If there are no covariates, the normal outcome functions of `bayesCT` should be used instead.
+
+The `bayesDP` package is loaded with
+
+```{r bayesdp, message=FALSE}
+library(bayesDP)
+```
+
+# Design of adaptive trials
+
+In the following section, we will discuss the design of a two-arm trial with covariate adjustment and historical data. Since there are no wrapper functions for the linear regression model, the simulation is written as a short R function that builds a trial with `randomization` and `enrollment`, simulates the covariates and outcome, and analyzes the trial with `bdplm`. The power and type 1 error are then estimated by Monte Carlo simulation.
+
+## Two-arm trial
+
+In the example below, we will illustrate how to compute power, type 1 error, and other characteristics for a superiority trial in which a higher outcome is better. The study hypothesis is
+
+\[
+H_0: \beta_1 \leq 0 \qquad H_A: \beta_1 > 0,
+\]
+
+where $\beta_1$ is the treatment difference adjusted for the baseline value of the outcome and age.
+
+The outcome is simulated from the linear regression model with an intercept of 10, a baseline value effect of 0.5, an age effect of -0.2 and an error standard deviation of 5. The baseline value is simulated with a mean of 50 and standard deviation of 10, and age with a mean of 60 and standard deviation of 8. The function below simulates the covariates and outcome for a given treatment assignment. The aforementioned inputs were chosen for illustration purposes only.
+
+```{r twoarmdata}
+# Simulate the covariates and outcome for a given treatment assignment
+lm_data <- function(treatment,
+                    treatment_effect) {
+  N        <- length(treatment)
+  baseline <- rnorm(N, mean = 50, sd = 10)
+  age      <- rnorm(N, mean = 60, sd = 8)
+  mu       <- 10 + treatment_effect * treatment + 0.5 * baseline - 0.2 * age
+  outcome  <- rnorm(N, mean = mu, sd = 5)
+
+  data.frame(outcome   = outcome,
+             treatment = treatment,
+             baseline  = baseline,
+             age       = age)
+}
+```
+
+The historical data are from a previous study with 100 subjects in each group and a treatment difference of 2.5.
+
+```{r twoarmhistorical}
+# Historical data
+historical <- lm_data(treatment        = rep(c(1, 0), each = 100),
+                      treatment_effect = 2.5)
+
+head(historical)
+```
+
+The current trial has a total sample size of 120 with a treatment difference of 2. Subjects are assigned to treatment and control using 1:1 block randomization with block sizes of 4 and 6, and are enrolled following a Poisson process with a rate of 0.8 subjects per day.
+
+```{r twoarmcurrent}
+# Treatment assignment
+treatment <- randomization(N_total    = 120,
+                           block      = c(4, 6),
+                           allocation = c(1, 1))
+
+table(treatment)
+
+# Enrollment times (in days)
+enroll <- enrollment(param   = 0.8,
+                     N_total = 120)
+
+range(enroll)
+
+# Current data
+current <- lm_data(treatment        = treatment,
+                   treatment_effect = 2)
+
+head(current)
+```
+
+The outcome of each subject is observed 30 days after enrollment. To allow for early stopping for success, we add an interim look at the enrollment of the 80th subject, using the subjects whose 30 days of follow-up are complete by then. The trial stops early for success if the posterior probability of the alternative hypothesis at the interim look is larger than 0.99. Otherwise, the trial continues to the final analysis of all 120 subjects, where the alternative hypothesis is accepted if the posterior probability is larger than 0.95. This is a simpler stopping rule than the one used by the `bayesCT` wrapper functions, which impute the outcomes of subjects with incomplete follow-up. The historical data are incorporated using the identity discount function.
+
+The function `lm_trial` below simulates one trial. It returns the number of subjects enrolled, whether the trial stopped early for success, the posterior probability of the alternative hypothesis, the posterior mean of the treatment difference, the weights of the historical treatment and control data, and whether the alternative hypothesis was accepted. The `bdplm` function and its output are described in more detail in the analysis section below.
+
+```{r twoarmfunction}
+lm_trial <- function(treatment_effect,
+                     historical,
+                     N_total            = 120,
+                     interim_look       = 80,
+                     study_period       = 30,
+                     delta              = 0,
+                     prob_early_success = 0.99,
+                     prob_accept_ha     = 0.95,
+                     alpha_max          = 1,
+                     fix_alpha          = FALSE) {
+  # Treatment assignment, enrollment times, covariates and outcome
+  treatment <- randomization(N_total    = N_total,
+                             block      = c(4, 6),
+                             allocation = c(1, 1))
+  enroll    <- enrollment(param   = 0.8,
+                          N_total = N_total)
+  current   <- lm_data(treatment        = treatment,
+                       treatment_effect = treatment_effect)
+
+  # Interim look: subjects with complete follow-up
+  complete        <- enroll[interim_look] - enroll > study_period
+  current_interim <- current[complete, ]
+
+  fit <- bdplm(formula   = outcome ~ treatment + baseline + age,
+               data      = current_interim,
+               data0     = historical,
+               alpha_max = alpha_max,
+               fix_alpha = fix_alpha,
+               method    = "fixed")
+
+  post_prob          <- mean(fit$posterior$treatment > delta)
+  stop_early_success <- post_prob > prob_early_success
+  N_enrolled         <- interim_look
+
+  # Final analysis of all subjects if the trial did not stop early
+  if (!stop_early_success) {
+    fit <- bdplm(formula   = outcome ~ treatment + baseline + age,
+                 data      = current,
+                 data0     = historical,
+                 alpha_max = alpha_max,
+                 fix_alpha = fix_alpha,
+                 method    = "fixed")
+
+    post_prob  <- mean(fit$posterior$treatment > delta)
+    N_enrolled <- N_total
+  }
+
+  data.frame(N_enrolled                   = N_enrolled,
+             stop_early_success           = stop_early_success,
+             post_prob_accept_alternative = post_prob,
+             est_final                    = mean(fit$posterior$treatment),
+             alpha_treatment              = fit$alpha_discount$treatment,
+             alpha_control                = fit$alpha_discount$control,
+             success                      = post_prob > prob_accept_ha)
+}
+```
+
+The power is the proportion of simulated trials in which the alternative hypothesis is accepted. Based on this information, the trial is simulated 5 times to obtain the following output (**Note:** for the purpose of generating the vignette quickly, we reduce the number of simulations to 5, you should use a much larger value, e.g., 10,000).
+
+```{r twoarmpower}
+# Simulate 5 trials
+output <- lapply(1:5, function(i) {
+  lm_trial(treatment_effect = 2,
+           historical       = historical)
+}) %>%
+  do.call(rbind, .)
+
+output
+
+# Average of each output
+colMeans(output)
+```
+
+The type 1 error is computed in the same way, with the true treatment difference on the null boundary, i.e., a treatment difference of 0, and the same design otherwise. This is also how `simulate` computes the type 1 error for the other outcomes.
+
+```{r twoarmtype1}
+# Simulate 5 trials under the null hypothesis
+output_type1 <- lapply(1:5, function(i) {
+  lm_trial(treatment_effect = 0,
+           historical       = historical)
+}) %>%
+  do.call(rbind, .)
+
+# Type 1 error
+mean(output_type1$success)
+```
+
+Under the null hypothesis, the historical treatment data (treatment difference of 2.5) do not agree with the current treatment data. The discount function lowers the weight of the historical data in this case, but borrowing can still increase the type 1 error, so it should be checked with a large number of simulations. For comparison, a design that does not borrow from the historical data is obtained by fixing the weight at zero with `alpha_max = 0` and `fix_alpha = TRUE`. The historical data must still be input, since `bdplm` requires it.
+
+```{r twoarmnoborrow}
+# Simulate 5 trials without historical data borrowing
+output_none <- lapply(1:5, function(i) {
+  lm_trial(treatment_effect = 2,
+           historical       = historical,
+           alpha_max        = 0,
+           fix_alpha        = TRUE)
+}) %>%
+  do.call(rbind, .)
+
+colMeans(output_none)
+```
+
+# Analysis
+
+In this section, we will demonstrate how to analyze a trial with `bdplm`. We use the current data simulated in the previous section, `current`, together with the historical data, `historical`. In practice, `current` would be the observed data of the trial. The hypothesis is
+
+\[
+H_0: \beta_1 \leq 0 \qquad H_A: \beta_1 > 0.
+\]
+
+The minimum input needed to run the analysis is the formula, the current data and the historical data. An analysis with the default discount function is carried out below.
+
+```{r analysisfit}
+fit <- bdplm(formula = outcome ~ treatment + baseline + age,
+             data    = current,
+             data0   = historical,
+             method  = "fixed")
+
+print(fit)
+```
+
+The output shows the posterior means of the intercept, the treatment difference and the covariate effects, and the weights of the historical treatment and control data. The posterior means and standard deviations, the weights and the posterior draws are stored in the output.
+
+```{r analysisoutput}
+# Posterior means and standard deviations
+fit$estimates
+
+# Weights of the historical treatment and control data
+fit$alpha_discount
+
+# Posterior draws
+head(fit$posterior)
+```
+
+The posterior probability of the alternative hypothesis is the proportion of posterior draws of the treatment difference that are larger than 0. The alternative hypothesis is accepted if the posterior probability is larger than 0.95.
+
+```{r analysisprob}
+# Posterior probability of the alternative hypothesis
+post_prob <- mean(fit$posterior$treatment > 0)
+post_prob
+
+# Accept the alternative hypothesis?
+post_prob > 0.95
+
+# 95% credible interval of the treatment difference
+quantile(fit$posterior$treatment, probs = c(0.025, 0.975))
+```
+
+The discount function is changed with the `discount_function` input. Below, we use the Weibull discount function with a scale of 0.135 and a shape of 3.
+
+```{r analysisweibull}
+fit_weibull <- bdplm(formula           = outcome ~ treatment + baseline + age,
+                     data              = current,
+                     data0             = historical,
+                     discount_function = "weibull",
+                     alpha_max         = 1,
+                     weibull_scale     = 0.135,
+                     weibull_shape     = 3,
+                     method            = "fixed")
+
+print(fit_weibull)
+```
+
+The weight of the historical data can be fixed instead of estimated with `fix_alpha = TRUE`, in which case the weight is equal to `alpha_max`. When `alpha_max` is a vector of two values, the first value is the weight of the historical treatment data and the second value is the weight of the historical control data. Below, we borrow only from the historical control data with a fixed weight of 0.5.
+
+```{r analysisfixalpha}
+fit_fixed <- bdplm(formula   = outcome ~ treatment + baseline + age,
+                   data      = current,
+                   data0     = historical,
+                   alpha_max = c(0, 0.5),
+                   fix_alpha = TRUE,
+                   method    = "fixed")
+
+print(fit_fixed)
+```
+
+With `method = "mc"`, the weight is estimated at each Monte Carlo iteration, and `alpha_discount` contains the Monte Carlo draws of the weights. The output shows the median of the weights.
+
+```{r analysismc}
+fit_mc <- bdplm(formula = outcome ~ treatment + baseline + age,
+                data    = current,
+                data0   = historical,
+                method  = "mc")
+
+print(fit_mc)
+
+# Distribution of the weights of the historical data
+summary(fit_mc$alpha_discount)
+```
+
+Finally, the enrollment times are used to analyze the trial at the interim look. At the enrollment of the 80th subject, only subjects enrolled more than 30 days earlier have an observed outcome. Under the design above, the trial stops early for success if the posterior probability of the alternative hypothesis at the interim look is larger than 0.99.
+
+```{r analysisinterim}
+# Subjects with complete follow-up at the interim look
+complete <- enroll[80] - enroll > 30
+sum(complete)
+
+current_interim <- current[complete, ]
+
+fit_interim <- bdplm(formula = outcome ~ treatment + baseline + age,
+                     data    = current_interim,
+                     data0   = historical,
+                     method  = "fixed")
+
+print(fit_interim)
+
+# Posterior probability of the alternative hypothesis at the interim look
+post_prob_interim <- mean(fit_interim$posterior$treatment > 0)
+post_prob_interim
+
+# Stop early for success?
+post_prob_interim > 0.99
+```
