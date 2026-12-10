@@ -16,7 +16,7 @@ Authors@R: c(person("Thevaa", "Chandereng", email = "chandereng@wisc.edu",
                  role = "aut"),
              person("Theodore", "Lystig", email = "theodore.lystig@medtronic.com",
                  role = "aut"))
-Description: Simulation and analysis of Bayesian adaptive clinical trials for binomial, continuous, and time-to-event data types, 
+Description: Simulation and analysis of Bayesian adaptive clinical trials for binomial and continuous data types, 
       incorporates historical data and allows early stopping for futility or early success. The package uses novel 
       and efficient Monte Carlo methods for estimating Bayesian posterior probabilities, evaluation of loss to follow up, 
       and imputation of incomplete data. The package has the functionality for dynamically incorporating historical data 
@@ -41,6 +41,5 @@ VignetteBuilder: knitr
 Imports:
     bayesDP (>= 1.3.8),
     dplyr,
-    survival, 
     magrittr (>= 1.5),
     purrr

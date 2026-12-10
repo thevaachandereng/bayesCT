@@ -15,8 +15,8 @@ analysis(
 \arguments{
 \item{input}{list. Input function for all the analysis.}
 
-\item{type}{character. Type of analysis to be ran (binomial (default),
-normal. etc.).}
+\item{type}{character. Type of analysis to be ran, either
+\code{"binomial"} (default) or \code{"normal"}.}
 
 \item{N_max_treatment}{integer. Maximum allowable sample size for the
 treatment arm (including the currently enrolled subjects). Default is NULL,

@@ -140,7 +140,7 @@ The posterior draws of the treatment difference are $\beta_1 = \beta_1^{\ast} - 
 
 # Functions for design and analysis
 
-Unlike the binomial, normal and time-to-event outcomes, there are no pipe wrapper functions for the linear regression model in `bayesCT`. The analysis is carried out with `bdplm` directly, and the trial is built with the `bayesCT` functions below. The key functions are:
+Unlike the binomial and normal outcomes, there are no pipe wrapper functions for the linear regression model in `bayesCT`. The analysis is carried out with `bdplm` directly, and the trial is built with the `bayesCT` functions below. The key functions are:
 
 * `randomization`: treatment assignment using block randomization. The allocation is given in the order `c(control, treatment)` and the function returns 0 for control and 1 for treatment.
 * `enrollment`: enrollment times (in days) from a Poisson process, with a step-wise rate if needed.

@@ -7,8 +7,7 @@
 simulate(input, no_of_sim = 10000, .data = NULL)
 }
 \arguments{
-\item{input}{list. Input function for all inputs in binomial, normal, and
-survival.}
+\item{input}{list. Input function for all inputs in binomial and normal.}
 
 \item{no_of_sim}{numeric. Number of simulations to run.}
 
@@ -54,10 +53,7 @@ Wrapper function for complete binomial and normal function to
 The type I error is simulated with the same design, h0 and
   alternative as the power, with the true treatment parameter moved to the
   boundary of the null hypothesis. For a single-arm trial, p_treatment
-  (binomial) or mu_treatment (normal) is set to h0, and hazard_treatment
-  (survival) is scaled so that the survival at EndofStudy equals h0 (0.5
-  when h0 = 0). For a two-arm trial, the treatment effect is set to h0, or
-  -h0 for \code{alternative = "less"}: p_treatment = p_control + h0,
-  mu_treatment = mu_control + h0 and hazard_treatment = hazard_control *
-  exp(h0), as the survival effect is the log hazard ratio.
+  (binomial) or mu_treatment (normal) is set to h0. For a two-arm trial, the
+  treatment effect is set to h0, or -h0 for \code{alternative = "less"}:
+  p_treatment = p_control + h0 and mu_treatment = mu_control + h0.
 }

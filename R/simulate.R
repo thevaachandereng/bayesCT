@@ -3,8 +3,7 @@
 #' @description Wrapper function for complete binomial and normal function to
 #'   compute power and type I error.
 #'
-#' @param input list. Input function for all inputs in binomial, normal, and
-#'   survival.
+#' @param input list. Input function for all inputs in binomial and normal.
 #' @param no_of_sim numeric. Number of simulations to run.
 #' @param .data NULL. Stores the proportion of control and treatment, please do
 #'   not fill it in.
@@ -12,12 +11,9 @@
 #' @details The type I error is simulated with the same design, h0 and
 #'   alternative as the power, with the true treatment parameter moved to the
 #'   boundary of the null hypothesis. For a single-arm trial, p_treatment
-#'   (binomial) or mu_treatment (normal) is set to h0, and hazard_treatment
-#'   (survival) is scaled so that the survival at EndofStudy equals h0 (0.5
-#'   when h0 = 0). For a two-arm trial, the treatment effect is set to h0, or
-#'   -h0 for \code{alternative = "less"}: p_treatment = p_control + h0,
-#'   mu_treatment = mu_control + h0 and hazard_treatment = hazard_control *
-#'   exp(h0), as the survival effect is the log hazard ratio.
+#'   (binomial) or mu_treatment (normal) is set to h0. For a two-arm trial, the
+#'   treatment effect is set to h0, or -h0 for \code{alternative = "less"}:
+#'   p_treatment = p_control + h0 and mu_treatment = mu_control + h0.
 #'
 #' @return A list with results of the simulation (power and type I error) and
 #'   the input.
@@ -60,6 +56,11 @@ simulate <- function(input, no_of_sim = 10000, .data = NULL) {
   output_power <- list()
   output_type1 <- list()
 
+  # Checking the outcome type
+  if (is.null(input$p_treatment) & is.null(input$mu_treatment)) {
+    stop("input must contain p_treatment (binomial) or mu_treatment (normal)!")
+  }
+
   # Type I error scenario: truth at the boundary of the null hypothesis
   input_t1 <- null_scenario(input)
 
@@ -72,11 +73,6 @@ simulate <- function(input, no_of_sim = 10000, .data = NULL) {
     for (i in 1:no_of_sim) {
       output_power[[i]] <- do.call(normalBACT, input)
       output_type1[[i]] <- do.call(normalBACT, input_t1)
-    }
-  } else if (!is.null(input_t1$hazard_treatment)) {
-    for (i in 1:no_of_sim) {
-      output_power[[i]] <- do.call(survivalBACT, input)
-      output_type1[[i]] <- do.call(survivalBACT, input_t1)
     }
   }
 
@@ -151,7 +147,7 @@ simulate <- function(input, no_of_sim = 10000, .data = NULL) {
 #' @noRd
 
 null_scenario <- function(input) {
-  # Same defaults as binomialBACT, normalBACT and survivalBACT
+  # Same defaults as binomialBACT and normalBACT
   h0          <- ifelse(is.null(input$h0), 0, input$h0)
   alternative <- ifelse(is.null(input$alternative), "greater", input$alternative)
 
@@ -172,26 +168,6 @@ null_scenario <- function(input) {
     } else {
       input$mu_treatment <- h0
     }
-  } else if (!is.null(input$hazard_treatment)) {
-    if (!is.null(input$hazard_control)) {
-      # Effect is the log hazard ratio of treatment to control
-      input$hazard_treatment <- input$hazard_control * exp(margin)
-    } else {
-      # Single-arm default as in survivalBACT
-      if (h0 == 0) {
-        h0 <- 0.5
-      }
-
-      # Cumulative hazard at EndofStudy for the piecewise hazard
-      bounds     <- c(0, input$cutpoint, Inf)
-      exposure   <- pmax(pmin(input$EndofStudy, bounds[-1]) - bounds[-length(bounds)], 0)
-      cum_hazard <- sum(input$hazard_treatment * exposure)
-      stopifnot(h0 > 0 & h0 < 1, cum_hazard > 0)
-
-      # Scale the hazards so that S(EndofStudy) equals h0
-      input$hazard_treatment <- input$hazard_treatment * -log(h0) / cum_hazard
-    }
-    stopifnot(all(input$hazard_treatment > 0))
   }
 
   input

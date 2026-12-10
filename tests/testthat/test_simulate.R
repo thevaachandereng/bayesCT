@@ -6,15 +6,6 @@ input2 <- list(mu_treatment = 10, mu_control = 10, sd_treatment = 2,
                sd_control = 2, h0 = -2, N_total = 100, EndofStudy = 30,
                N_impute = 10, number_mcmc = 1000)
 
-input3 <- list(hazard_treatment = 0.05, hazard_control = 0.05,
-               h0 = -log(2), alternative = "less", N_total = 200,
-               EndofStudy = 30, prop_loss_to_followup = 0,
-               N_impute = 10, number_mcmc = 1000)
-
-input4 <- list(hazard_treatment = c(0.01, 0.02), cutpoint = 15, h0 = 0,
-               N_total = 100, EndofStudy = 30, prop_loss_to_followup = 0,
-               N_impute = 10, number_mcmc = 1000)
-
 input5 <- list(p_treatment = 0.6, h0 = 0.3, N_total = 100, EndofStudy = 30,
                N_impute = 10, number_mcmc = 1000)
 
@@ -35,9 +26,6 @@ test_that("The two-arm null scenario is at the margin", {
   input1$h0 <- NULL
   expect_equal(null_scenario(input1)$p_treatment, 0.3)
   expect_equal(null_scenario(input2)$mu_treatment, 8)
-  expect_equal(null_scenario(input3)$hazard_treatment, 0.1)
-  input3$alternative <- "greater"
-  expect_equal(null_scenario(input3)$hazard_treatment, 0.025)
 })
 
 
@@ -46,18 +34,6 @@ test_that("The single-arm null scenario is at h0", {
   expect_equal(null_scenario(input5)$p_treatment, 0.3)
   expect_equal(null_scenario(input5)$h0, 0.3)
   expect_equal(null_scenario(input6)$mu_treatment, 10)
-  hazard <- null_scenario(input4)$hazard_treatment
-  expect_equal(exp(-(hazard[1] * 15 + hazard[2] * 15)), 0.5)
-  expect_equal(hazard[2] / hazard[1], 2)
-  expect_equal(null_scenario(input4)$h0, 0)
-  input4$h0 <- NULL
-  expect_equal(null_scenario(input4)$hazard_treatment, hazard)
-  input4$h0 <- 0.7
-  hazard <- null_scenario(input4)$hazard_treatment
-  expect_equal(exp(-(hazard[1] * 15 + hazard[2] * 15)), 0.7)
-  set.seed(100)
-  sim <- pw_exp_sim(hazard = hazard, n = 20000, cutpoint = 15)
-  expect_equal(mean(sim$time > 30), 0.7, tolerance = 0.02)
 })
 
 
@@ -68,8 +44,6 @@ test_that("The null scenario stops when the boundary is out of range", {
   expect_error(simulate(input1, no_of_sim = 1))
   input5$h0 <- NULL
   expect_error(simulate(input5, no_of_sim = 1), "h0")
-  input4$h0 <- 1
-  expect_error(simulate(input4, no_of_sim = 1))
 })
 
 
@@ -78,18 +52,6 @@ test_that("The two-arm type I error is simulated at the margin", {
   set.seed(200)
   expect_lt(simulate(input1, no_of_sim = 10)$type1_error, 0.5)
   expect_lt(simulate(input2, no_of_sim = 10)$type1_error, 0.5)
-  expect_lt(simulate(input3, no_of_sim = 10)$type1_error, 0.5)
-})
-
-
-context("")
-test_that("The single-arm survival type I error is simulated at h0", {
-  set.seed(200)
-  output <- simulate(input4, no_of_sim = 10)
-  expect_gt(output$power$power, 0.5)
-  expect_lt(output$type1_error, 0.5)
-  expect_equal(output$input, input4)
-  expect_equal(nrow(output$power), 1)
 })
 
 
@@ -122,4 +84,12 @@ test_that("The type I error uses the same rule as power", {
   out <- simulate(input5, no_of_sim = 2)
   expect_equal(out$power$power, c(0, 0))
   expect_equal(out$type1_error, 0)
+})
+
+
+context("")
+test_that("Only binomial and normal outcomes are supported", {
+  expect_error(simulate(list(hazard_treatment = 0.1, N_total = 100,
+                             EndofStudy = 30), no_of_sim = 1), "p_treatment")
+  expect_error(analysis(list(), type = "survival"), "binomial")
 })

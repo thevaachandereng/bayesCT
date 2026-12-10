@@ -3,8 +3,8 @@
 #' @description Wrapper function to analyze Bayesian trials.
 #'
 #' @param input list. Input function for all the analysis.
-#' @param type character. Type of analysis to be ran (binomial (default),
-#'   normal. etc.).
+#' @param type character. Type of analysis to be ran, either
+#'   \code{"binomial"} (default) or \code{"normal"}.
 #' @param N_max_treatment integer. Maximum allowable sample size for the
 #'   treatment arm (including the currently enrolled subjects). Default is NULL,
 #'   meaning we are already at the final analysis.
@@ -52,7 +52,7 @@
 #'
 #' @importFrom stats rbinom glm rnorm lm runif
 #' @importFrom dplyr mutate filter group_by bind_rows select n bind_cols
-#' @importFrom bayesDP bdpbinomial bdpnormal bdpsurvival
+#' @importFrom bayesDP bdpbinomial bdpnormal
 #'
 #' @export analysis
 
@@ -68,7 +68,7 @@ analysis <- function(input,
   } else if (type == "normal") {
     input <- c(input, "N_max_treatment" = N_max_treatment, "N_max_control" = N_max_control)
     do.call(normal_analysis, input)
-  } else if (type == "survival") {
-    do.call(survival_analysis, input)
+  } else {
+    stop("type must be \"binomial\" or \"normal\"!")
   }
 }

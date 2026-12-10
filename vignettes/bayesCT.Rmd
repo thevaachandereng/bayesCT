@@ -43,13 +43,12 @@ Adaptive Bayesian trials provide added flexibility compared to conventional freq
 
 A fundamental requirement of an adaptive trial is the *a priori* and interim evaluation of the operating characteristics, e.g., power and type 1 error. In adaptive trials, these operating characteristics generally do not have closed-form solutions; hence, simulation approaches are required. Simulation of adaptive Bayesian trial designs have historically been substantially more complex compared to frequentist approaches. This package removes this complexity obstacle and allows for simulation of adaptive Bayesian trials under a range of designs and outcome types.
 
-`bayesCT` is an R package for the simulation and analysis of adaptive Bayesian clinical trials. It supports one-arm trials, where the treatment group is compared with a performance goal, and two-arm trials, where the treatment group is compared with a control group, for binary, continuous and time-to-event outcomes. Of the features listed above, `bayesCT` covers the first two: the (optional) incorporation of historical data and interim analyses for stopping early for success or futility. A trial has a single treatment arm and the randomization ratio is fixed throughout the trial. Please note this package is still under development.
+`bayesCT` is an R package for the simulation and analysis of adaptive Bayesian clinical trials. It supports one-arm trials, where the treatment group is compared with a performance goal, and two-arm trials, where the treatment group is compared with a control group, for binary and continuous outcomes. For time-to-event outcomes, adaptive designs are available in the [goldilocks](https://CRAN.R-project.org/package=goldilocks) package. Of the features listed above, `bayesCT` covers the first two: the (optional) incorporation of historical data and interim analyses for stopping early for success or futility. A trial has a single treatment arm and the randomization ratio is fixed throughout the trial. Please note this package is still under development.
 
 This vignette describes the parts of a trial design that are common to all outcome types: recruitment, randomization, historical data, the hypotheses, and the rules for stopping early. Each outcome type is covered in its own vignette:
 
 - Binomial outcomes: `vignette("binomial", package = "bayesCT")`
 - Continuous outcomes: `vignette("normal", package = "bayesCT")`
-- Time-to-event outcomes: `vignette("time-to-event", package = "bayesCT")`
 - Linear regression model, for continuous outcomes adjusted for covariates with the `bdplm()` function of `bayesDP`: `vignette("linear-model", package = "bayesCT")`
 
 If after reading through this vignette you have questions or problems using `bayesCT`, please post issues at https://github.com/thevaachandereng/bayesCT/issues. This will notify the package maintainers and we can work to address the issue(s). Please note that comments and questions should **not** be emailed directly to the package authors.
@@ -124,7 +123,7 @@ The Bayesian attitude is to use all available data to address the scientific que
 
 `bayesDP` implements the discount prior approach. The historical data are first compared with the current data, and the weight given to the historical data, $\hat{\alpha}$, is computed from this comparison with a discount function, so that historical data that are similar to the current data receive more weight. The weight is at most `alpha_max` (default 1). The discount function can be `"identity"` (default), `"weibull"` or `"scaledweibull"`, and setting `fix_alpha = TRUE` fixes the weight at `alpha_max` instead. With `method = "fixed"` (the default in `bayesCT`), $\hat{\alpha}$ is estimated once for each posterior; with `method = "mc"`, it is estimated for each Monte Carlo draw.
 
-Historical data are specified with the `historical_binomial()`, `historical_normal()` and `historical_survival()` wrapper functions, for the treatment arm, the control arm or both. In a one-arm trial, only historical data for the treatment arm should be given. When historical data are given, they are used in every posterior that `bayesCT` computes: at each interim look, in the imputations used for stopping early, and at the final analysis.
+Historical data are specified with the `historical_binomial()` and `historical_normal()` wrapper functions, for the treatment arm, the control arm or both. In a one-arm trial, only historical data for the treatment arm should be given. When historical data are given, they are used in every posterior that `bayesCT` computes: at each interim look, in the imputations used for stopping early, and at the final analysis.
 
 The vignettes presented in the `bayesDP` package are a rich resource for understanding the discount function approach and its implementation. Interested readers can refer to the vignettes available at [https://CRAN.R-project.org/package=bayesDP](https://CRAN.R-project.org/package=bayesDP).
 
@@ -140,7 +139,7 @@ where $y$ and $y_0$ are the current and historical data, respectively. The defau
 
 ## One-arm trial
 
-In a one-arm (objective performance criterion) trial, there is no control group and $\delta$ is the performance goal itself, i.e. a fixed value that the treatment group is compared with. It does not depend on the parameters used to simulate the data. Let $\theta$ denote the parameter of the treatment group: the event rate for binomial outcomes, the mean for normal outcomes, and the survival probability at the end of follow-up, $S$(`study_period`), for time-to-event outcomes. With `alternative = "greater"`, the hypotheses are
+In a one-arm (objective performance criterion) trial, there is no control group and $\delta$ is the performance goal itself, i.e. a fixed value that the treatment group is compared with. It does not depend on the parameters used to simulate the data. Let $\theta$ denote the parameter of the treatment group: the event rate for binomial outcomes and the mean for normal outcomes. With `alternative = "greater"`, the hypotheses are
 
 \[
 H_0: \theta \leq \delta \qquad H_A: \theta > \delta,
@@ -152,11 +151,11 @@ and with `alternative = "less"`, the hypotheses are
 H_0: \theta \geq \delta \qquad H_A: \theta < \delta.
 \]
 
-With `alternative = "two-sided"`, the posterior probability of the alternative is the larger of $Pr(\theta > \delta \mid y, y_0)$ and $Pr(\theta < \delta \mid y, y_0)$. For binomial outcomes, $\delta$ must be between 0 and 1. For time-to-event outcomes, the default $\delta = 0$ is replaced by 0.5.
+With `alternative = "two-sided"`, the posterior probability of the alternative is the larger of $Pr(\theta > \delta \mid y, y_0)$ and $Pr(\theta < \delta \mid y, y_0)$. For binomial outcomes, $\delta$ must be between 0 and 1.
 
 ## Two-arm trial
 
-In a two-arm trial, $\delta$ is the margin for the treatment effect $\theta_T - \theta_C$, where $\theta_T$ and $\theta_C$ are the parameters of the treatment and control groups, respectively. The treatment effect is the difference in event rates for binomial outcomes, the difference in means for normal outcomes, and the log hazard ratio of treatment to control, $\log(\lambda_T / \lambda_C)$, for time-to-event outcomes. With `alternative = "greater"`, the hypotheses are
+In a two-arm trial, $\delta$ is the margin for the treatment effect $\theta_T - \theta_C$, where $\theta_T$ and $\theta_C$ are the parameters of the treatment and control groups, respectively. The treatment effect is the difference in event rates for binomial outcomes and the difference in means for normal outcomes. With `alternative = "greater"`, the hypotheses are
 
 \[
 H_0: \theta_T - \theta_C \leq \delta \qquad H_A: \theta_T - \theta_C > \delta,
@@ -170,7 +169,7 @@ H_0: \theta_T - \theta_C \geq -\delta \qquad H_A: \theta_T - \theta_C < -\delta.
 
 With `alternative = "two-sided"`, the posterior probability of the alternative is the larger of $Pr(\theta_T - \theta_C > \delta \mid y, y_0)$ and $Pr(\theta_T - \theta_C < -\delta \mid y, y_0)$.
 
-A superiority trial uses $\delta = 0$. In a non-inferiority trial, the margin is negative. For example, if a higher event rate is better, `delta = -0.10` with `alternative = "greater"` tests whether the event rate of the treatment group is less than 0.10 below the event rate of the control group. For time-to-event outcomes where the event is harmful, a lower hazard is better, so a trial to show that the treatment reduces the hazard uses `alternative = "less"`. In a one-arm trial, on the other hand, `alternative = "greater"` points towards better survival, since $\theta$ is then a survival probability.
+A superiority trial uses $\delta = 0$. In a non-inferiority trial, the margin is negative. For example, if a higher event rate is better, `delta = -0.10` with `alternative = "greater"` tests whether the event rate of the treatment group is less than 0.10 below the event rate of the control group.
 
 Since the two-sided rule accepts the alternative when either of the one-sided posterior probabilities exceeds $\gamma$, its type 1 error is roughly the sum of the type 1 errors of the two one-sided rules. For the same overall type 1 error, a two-sided trial therefore needs a larger $\gamma$, e.g. 0.975 instead of 0.95.
 
@@ -182,14 +181,14 @@ With adaptive Bayesian trials, the trial can be stopped early for success or fut
 
 An interim look is carried out on the day the subject given in `interim_look` is enrolled. At each interim look, the following steps are carried out:
 
-1. The posterior distribution is computed from the data available at the look, together with the historical data, if any. For binomial and normal outcomes, the data available are the outcomes of the enrolled subjects who have completed follow-up, i.e. who were enrolled more than `study_period` days before the look and are not lost to follow-up. For time-to-event outcomes, all enrolled subjects are used: subjects still in follow-up are censored at their current follow-up time, and subjects who dropped out before the look are censored at the time they dropped out.
+1. The posterior distribution is computed from the data available at the look, together with the historical data, if any. The data available are the outcomes of the enrolled subjects who have completed follow-up, i.e. who were enrolled more than `study_period` days before the look and are not lost to follow-up.
 2. A sample of `no_of_impute` draws is taken from the `number_mcmc` posterior draws of the model parameters. For each draw:
-    - The outcomes of the enrolled subjects that have not been observed yet are imputed from the draw. For binomial and normal outcomes, these are the subjects still in follow-up and the subjects lost to follow-up. For time-to-event outcomes, these are the subjects still in follow-up, and their event times are imputed given that they are event-free at their current follow-up time. The posterior probability of the alternative is then computed for the enrolled subjects, and the imputation is counted as a success if it exceeds $\gamma$.
+    - The outcomes of the enrolled subjects that have not been observed yet are imputed from the draw. These are the subjects still in follow-up and the subjects lost to follow-up. The posterior probability of the alternative is then computed for the enrolled subjects, and the imputation is counted as a success if it exceeds $\gamma$.
     - In addition, the outcomes of the subjects not yet enrolled, up to the total sample size, are simulated from the same draw. The posterior probability of the alternative is computed for all subjects, and the imputation is counted as a success if it exceeds $\gamma$.
 3. Across the `no_of_impute` draws, the proportion of successes for the enrolled subjects estimates the predictive probability of success if enrollment stops now and the enrolled subjects complete follow-up. The proportion of successes for all subjects estimates the predictive probability of success if the trial continues to the total sample size.
 4. The trial stops for expected success if the first predictive probability exceeds `expected_success_prob`. Otherwise, the trial stops for futility if the second predictive probability is below `futility_prob`. Otherwise, the trial continues to the next look.
 
-When the trial stops early, or at the final look, the final analysis uses the observed outcomes of all subjects enrolled up to that look, after their follow-up is complete. For binomial and normal outcomes, subjects lost to follow-up are excluded; for time-to-event outcomes, they are censored at the time they dropped out. The trial is successful if $Pr(H_A \mid y, y_0) > \gamma$, so a trial that stops early for expected success can still fail at the final analysis.
+When the trial stops early, or at the final look, the final analysis uses the observed outcomes of all subjects enrolled up to that look, after their follow-up is complete. Subjects lost to follow-up are excluded. The trial is successful if $Pr(H_A \mid y, y_0) > \gamma$, so a trial that stops early for expected success can still fail at the final analysis.
 
 The number of imputations and posterior draws are specified with the `impute()` wrapper function (`no_of_impute` and `number_mcmc`); `no_of_impute` must not be greater than `number_mcmc`. Since the predictive probabilities are proportions out of `no_of_impute` imputations, a small number of imputations makes the stopping rules coarse. For example, with 10 imputations and `futility_prob = 0.05`, the trial only stops for futility if none of the 10 imputations is a success.
 
@@ -217,8 +216,8 @@ where $y_N$ are the outcomes of all $N$ subjects, including the subjects not yet
 
 The operating characteristics of a design are estimated with the `simulate()` function, which is used as the terminal end of the pipe. It simulates `no_of_sim` trials with the parameters as specified, which are used for the power, and `no_of_sim` trials at the boundary of the null hypothesis, which are used for the type 1 error. The null trials keep everything else in the design the same, including $\delta$, the alternative, the prior and the historical data. Only the true parameter of the treatment group is changed:
 
-- In a one-arm trial, `p_treatment` (binomial) or `mu_treatment` (normal) is set to $\delta$. For time-to-event outcomes, the hazards in `hazard_treatment` are multiplied by a common factor so that the survival probability at `study_period` equals $\delta$ (0.5 when $\delta = 0$).
-- In a two-arm trial, the treatment parameter is set so that the treatment effect equals $\delta$, or $-\delta$ for `alternative = "less"`. That is, `p_treatment` is set to `p_control` $+ \delta$ (binomial), `mu_treatment` to `mu_control` $+ \delta$ (normal), and `hazard_treatment` to `hazard_control` $\times \exp(\delta)$ (time-to-event), with $-\delta$ in place of $\delta$ for `alternative = "less"`.
+- In a one-arm trial, `p_treatment` (binomial) or `mu_treatment` (normal) is set to $\delta$.
+- In a two-arm trial, the treatment parameter is set so that the treatment effect equals $\delta$, or $-\delta$ for `alternative = "less"`. That is, `p_treatment` is set to `p_control` $+ \delta$ (binomial) and `mu_treatment` to `mu_control` $+ \delta$ (normal), with $-\delta$ in place of $\delta$ for `alternative = "less"`.
 
 The type 1 error (`type1_error`) is the proportion of all null trials, including those that stopped early, whose final posterior probability of the alternative exceeds $\gamma$. The power (`power`) is given at each look, as the cumulative proportion of trials that stopped for expected success at or before that look and whose final posterior probability of the alternative exceeds $\gamma$. At the final look, the trials that reached the total sample size with a final posterior probability of the alternative above $\gamma$ are added. Trials that stop for futility therefore do not count towards the power. For each trial simulated under the specified parameters, the output also includes the final posterior mean (`est_final`), the final posterior probability of the alternative (`post_prob_accept_alternative`), the number of subjects enrolled (`N_enrolled`), and whether the trial stopped early for expected success (`stop_expect_success`) or futility (`stop_futility`).
 

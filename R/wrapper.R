@@ -103,9 +103,8 @@ randomize <- function(block_size           = 2,
 #' @param delta numeric. Margin in the null hypothesis for two-arm designs;
 #'   with \code{alternative = "less"}, the test is effect < -delta.
 #'   For single-arm designs, the absolute performance goal for the treatment
-#'   group: the event rate (binomial, must be in (0, 1)), the mean (normal) or
-#'   the survival probability at the end of the study (time-to-event, where the
-#'   default of 0 is replaced by 0.5). The default is set to 0.
+#'   group: the event rate (binomial, must be in (0, 1)) or the mean (normal).
+#'   The default is set to 0.
 #' @param futility_prob numeric. Probability of futility. The default is 0.05.
 #' @param prob_accept_ha numeric. Posterior probability of accepting alternative
 #'   hypothesis. The default is 0.95.
