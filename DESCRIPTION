@@ -1,8 +1,8 @@
 Package: bayesCT
 Type: Package
 Title: Simulation and Analysis of Adaptive Bayesian Clinical Trials 
-Version: 0.99.3.9000
-Authors@R: c(person("Thevaa", "Chandereng", email = "chandereng@wisc.edu",
+Version: 0.99.4
+Authors@R: c(person("Thevaa", "Chandereng", email = "thevaasiinen@gmail.com",
                  role = c("aut", "cre"),
                  comment = c(ORCID = "0000-0003-4078-9176")), 
              person("Donald", "Musgrove",
