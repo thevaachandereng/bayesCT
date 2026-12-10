@@ -42,7 +42,7 @@ or failure), 0 for no response.}
 for complete outcome, 0 for loss to follow up. If complete is not provided,
 the dataset is assumed to be complete.}
 
-\item{p_treatment}{scalar. Proportion of events under the treatment arm.}
+\item{p_treatment}{numeric. Not used; kept for backward compatibility.}
 
 \item{N_max_treatment}{integer. Maximum allowable sample size for the
 treatment arm (including the currently enrolled subjects). Default is NULL,
@@ -65,13 +65,16 @@ group.}
 
 \item{alternative}{character. The string specifying the alternative
 hypothesis, must be one of \code{"greater"} (default), \code{"less"} or
-\code{"two.sided"}.}
+\code{"two-sided"}.}
 
 \item{N_impute}{scalar. Number of imputations for Monte Carlo simulation of
 missing data.}
 
-\item{h0}{scalar. Threshold for comparing two mean values. Default is
-\code{h0 = 0}.}
+\item{h0}{scalar. For a single-arm design, the performance goal for the
+proportion of events, which must be between 0 and 1. For a two-arm design,
+the margin for the difference in proportions between the treatment and
+control arms. Default is \code{h0 = 0}, which is valid only for two-arm
+designs.}
 
 \item{number_mcmc}{scalar. Number of Markov Chain Monte Carlo draws in
 sampling posterior.}
@@ -120,11 +123,11 @@ historical control group. Not used when \code{discount_function =
 "identity"}.}
 
 \item{method}{character. Analysis method with respect to estimation of the
-weight parameter alpha. Default method \code{"mc"} estimates alpha for each
-Monte Carlo iteration. Alternate value \code{"fixed"} estimates alpha once
-and holds it fixed throughout the analysis.  See the the
-\code{\link[bayesDP]{bdpsurvival}} vignette \cr
-\code{vignette("bdpsurvival-vignette", package="bayesDP")} for more
+weight parameter alpha. Default method \code{"fixed"} estimates alpha once
+and holds it fixed throughout the analysis. Alternate value \code{"mc"}
+estimates alpha for each Monte Carlo iteration. See the
+\code{\link[bayesDP]{bdpnormal}} vignette \cr
+\code{vignette("bdpnormal-vignette", package="bayesDP")} for more
 details.}
 }
 \value{

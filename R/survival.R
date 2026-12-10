@@ -5,6 +5,10 @@
 #'
 #' @param hazard_treatment vector. Constant hazard rates under the treatment arm.
 #' @param hazard_control vector. Constant hazard rates under the control arm.
+#' @param h0 scalar. Threshold for the hypothesis test. In a two-arm trial, the
+#'   margin for the log hazard ratio of treatment to control. In a single-arm
+#'   trial, the benchmark for the survival probability at \code{EndofStudy},
+#'   where the default of 0 is replaced by 0.5. Default is \code{h0 = 0}.
 #' @inheritParams pw_exp_sim
 #' @inheritParams normalBACT
 #' @inheritParams survival_analysis
@@ -188,10 +192,13 @@ survivalBACT <- function(
     id         = 1:N_total,
     loss_to_fu = loss_to_fu)
 
-  # Subjects lost are uniformly distributed
-  data_total$time[data_total$loss_to_fu]  <- runif(n_loss_to_fu,
-                                                   0, data_total$time[data_total$loss_to_fu])
-  data_total$event[data_total$loss_to_fu] <- rep(0, n_loss_to_fu)
+  # Subjects lost drop out at a uniform time independent of their outcome
+  dropout_time             <- rep(Inf, N_total)
+  dropout_time[loss_to_fu] <- runif(n_loss_to_fu, 0, EndofStudy)
+
+  data_total <- data_total %>%
+    mutate(event = as.numeric(event & time <= dropout_time),
+           time  = pmin(time, dropout_time))
 
   # Assigning stop_futility and expected success
   stop_futility         <- 0
@@ -203,9 +210,8 @@ survivalBACT <- function(
       # Analysis at the `analysis_at_enrollnumber` look
       # Indicators for subject type:
       # - subject_enrolled:        subject has data present in the current look
-      # - subject_impute_success:  subject has data present in the current look but has not
-      #                            reached end of study or subject is loss to follow-up;
-      #                            needs imputation
+      # - subject_impute_success:  subject has data present in the current look but is
+      #                            still in follow-up; needs imputation
       # - subject_impute_futility: subject has no data present in the current look;
       #                            needs imputation
       data_interim <- data_total %>%
@@ -213,17 +219,12 @@ survivalBACT <- function(
           subject_enrolled = id <= analysis_at_enrollnumber[i],
           subject_impute_futility = !subject_enrolled,
           subject_impute_success =
-                 event * (enrollment[analysis_at_enrollnumber[i]] - enrollment <= EndofStudy & subject_enrolled) |
-            (1 - event) * (enrollment[analysis_at_enrollnumber[i]] - enrollment <= time & subject_enrolled) |
-            (subject_enrolled & loss_to_fu),
+            subject_enrolled & (enrollment[analysis_at_enrollnumber[i]] - enrollment < time),
           real_time =
-            ifelse(event * (enrollment[analysis_at_enrollnumber[i]] - enrollment <= EndofStudy & subject_enrolled) |
-                     (1 - event) * (enrollment[analysis_at_enrollnumber[i]] - enrollment <= time & subject_enrolled),
+            ifelse(subject_impute_success,
                    enrollment[analysis_at_enrollnumber[i]] - enrollment + sd(time) / 10000, time),
           real_event =
-            ifelse(event * (enrollment[analysis_at_enrollnumber[i]] - enrollment <= EndofStudy & subject_enrolled) |
-                     (1 - event) * (enrollment[analysis_at_enrollnumber[i]] - enrollment <= time & subject_enrolled),
-                   0, event))
+            ifelse(subject_impute_success, 0, event))
 
       data_interim <- data_interim %>%
         mutate(time = real_time, event = real_event) %>%
@@ -258,6 +259,9 @@ survivalBACT <- function(
       futility_test         <- 0
       expected_success_test <- 0
 
+      # Sub-sample values from posterior to use for imputation stage
+      id_impute <- sample(1:number_mcmc, N_impute)
+
       for (j in 1:N_impute) {
         ##########################################################################
         ### Expected success computations
@@ -269,7 +273,7 @@ survivalBACT <- function(
             filter(treatment == 0 & subject_impute_success)
 
           impute_control <- pw_exp_impute(time     = control_impute$time,
-                                          hazard   = post$posterior_control$posterior_flat_hazard[i, ],
+                                          hazard   = post$posterior_control$posterior_hazard[id_impute[j], ],
                                           maxtime  = EndofStudy,
                                           cutpoint = post$args1$breaks)
 
@@ -286,7 +290,7 @@ survivalBACT <- function(
           filter(treatment == 1 & subject_impute_success)
 
         impute_treatment <- pw_exp_impute(time     = treatment_impute$time,
-                                          hazard   = post$posterior_treatment$posterior_flat_hazard[i, ],
+                                          hazard   = post$posterior_treatment$posterior_hazard[id_impute[j], ],
                                           maxtime  = EndofStudy,
                                           cutpoint = post$args1$breaks)
 
@@ -367,7 +371,7 @@ survivalBACT <- function(
           control_impute <- data_success_impute %>%
             filter(treatment == 0 & subject_impute_futility)
 
-          impute_control <- pw_exp_sim(hazard   = post$posterior_control$posterior_flat_hazard[i, ],
+          impute_control <- pw_exp_sim(hazard   = post$posterior_control$posterior_hazard[id_impute[j], ],
                                        n        = nrow(control_impute),
                                        maxtime  = EndofStudy,
                                        cutpoint = post$args1$breaks)
@@ -384,7 +388,7 @@ survivalBACT <- function(
         treatment_impute <- data_success_impute %>%
           filter(treatment == 1 & subject_impute_futility)
 
-        impute_treatment <- pw_exp_sim(hazard   = post$posterior_treatment$posterior_flat_hazard[i, ],
+        impute_treatment <- pw_exp_sim(hazard   = post$posterior_treatment$posterior_hazard[id_impute[j], ],
                                        n        = nrow(treatment_impute),
                                        maxtime  = EndofStudy,
                                        cutpoint = post$args1$breaks)
@@ -544,7 +548,7 @@ survivalBACT <- function(
   } else {
     effect <- post_final$final$posterior_survival
     if (alternative == "two-sided") {
-      post_paa <- max(c(mean(effect > h0), mean(effect > h0)))
+      post_paa <- max(c(mean(effect > h0), mean(effect < h0)))
     } else if (alternative == "greater") {
       post_paa <- mean(effect > h0)
     } else {
@@ -618,6 +622,10 @@ if (getRversion() >= "2.15.1") utils::globalVariables(c("time", "event", "event_
 #' @param surv_time scalar. scalar. Survival time of interest for computing the
 #'   probability of survival for a single arm (OPC) trial. Default is overall
 #'   (pooled), i.e. current and historical, median survival time.
+#' @param h0 scalar. Threshold for the hypothesis test. In a two-arm trial, the
+#'   margin for the log hazard ratio of treatment to control. In a single-arm
+#'   trial, the benchmark for the survival probability at \code{surv_time},
+#'   where the default of 0 is replaced by 0.5. Default is \code{h0 = 0}.
 #' @param breaks vector. Breaks (interval starts) used to compose the breaks of
 #'   the piecewise exponential model. Do not include zero. Default breaks are
 #'   the quantiles of the input times.
@@ -723,6 +731,11 @@ survival_analysis <- function(
   # Reading the data
   data_total <- data.frame(cbind(time, event, treatment))
 
+  # Single-arm benchmark default for the survival probability
+  if (sum(data_total$treatment == 0) == 0 & h0 == 0) {
+    h0 <- 0.5
+  }
+
   # Added interim data for incomplete data
   data_interim <- data_total %>%
     mutate(futility = (time < surv_time & event == 0))
@@ -750,6 +763,9 @@ survival_analysis <- function(
   stop_expected_success <- 0
   expected_success_test <- 0
 
+  # Sub-sample values from posterior to use for imputation stage
+  id_impute <- sample(1:number_mcmc, N_impute)
+
   for (i in 1:N_impute) {
     ##########################################################################
     ### Expected success computations
@@ -759,7 +775,7 @@ survival_analysis <- function(
       filter(treatment == 0 & futility)
 
     impute_control <- pw_exp_impute(time     = control_impute$time,
-                                    hazard   = post$posterior_control$posterior_flat_hazard[i, ],
+                                    hazard   = post$posterior_control$posterior_hazard[id_impute[i], ],
                                     maxtime  = surv_time,
                                     cutpoint = post$args1$breaks)
 
@@ -772,7 +788,7 @@ survival_analysis <- function(
       filter(treatment == 1 & futility)
 
     impute_treatment <- pw_exp_impute(time     = treatment_impute$time,
-                                      hazard   = post$posterior_treatment$posterior_flat_hazard[i, ],
+                                      hazard   = post$posterior_treatment$posterior_hazard[id_impute[i], ],
                                       maxtime  = surv_time,
                                       cutpoint = post$args1$breaks)
 
@@ -790,7 +806,7 @@ survival_analysis <- function(
                                      data_treatment_success_impute,
                                      data_noimpute) %>%
       mutate(time = time_impute, event = event_impute) %>%
-      select(-c(time_impute, event_impute))
+      select(-c(time_impute, event_impute, futility))
 
     # Analyze complete+imputed data using discount function via bdpsurvival
     post_imp <- suppressWarnings(
@@ -820,7 +836,7 @@ survival_analysis <- function(
         success  <- mean(-effect_imp > h0)
       }
     } else {
-      effect <- post_imp$posterior_treatment$posterior_survival
+      effect_imp <- post_imp$posterior_treatment$posterior_survival
       if (alternative == "two-sided") {
         success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
       } else if (alternative == "greater") {

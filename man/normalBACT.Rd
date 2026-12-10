@@ -96,13 +96,15 @@ the discount weight. Default value is \code{"identity"}. See
 
 \item{alternative}{character. The string specifying the alternative
 hypothesis, must be one of \code{"greater"} (default), \code{"less"} or
-\code{"two.sided"}.}
+\code{"two-sided"}.}
 
 \item{prop_loss_to_followup}{scalar. Overall proportion of subjects lost to
 follow-up.}
 
-\item{h0}{scalar. Threshold for comparing two mean values. Default is
-\code{h0 = 0}.}
+\item{h0}{scalar. Threshold for the hypothesis test. In a two-arm trial, the
+margin for the difference in means between treatment and control. In a
+single-arm trial, the absolute benchmark (performance goal) for the
+treatment mean. Default is \code{h0 = 0}.}
 
 \item{futility_prob}{scalar. Probability of stopping early for futility.}
 
@@ -141,11 +143,11 @@ historical control group. Not used when \code{discount_function =
 "identity"}.}
 
 \item{method}{character. Analysis method with respect to estimation of the
-weight parameter alpha. Default method \code{"mc"} estimates alpha for each
-Monte Carlo iteration. Alternate value \code{"fixed"} estimates alpha once
-and holds it fixed throughout the analysis.  See the the
-\code{\link[bayesDP]{bdpsurvival}} vignette \cr
-\code{vignette("bdpsurvival-vignette", package="bayesDP")} for more
+weight parameter alpha. Default method \code{"fixed"} estimates alpha once
+and holds it fixed throughout the analysis. Alternate value \code{"mc"}
+estimates alpha for each Monte Carlo iteration. See the
+\code{\link[bayesDP]{bdpnormal}} vignette \cr
+\code{vignette("bdpnormal-vignette", package="bayesDP")} for more
 details.}
 }
 \value{

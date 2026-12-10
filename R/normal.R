@@ -43,11 +43,13 @@
 #'   \code{\link[bayesDP]{bdpnormal}} for more details.
 #' @param alternative character. The string specifying the alternative
 #'   hypothesis, must be one of \code{"greater"} (default), \code{"less"} or
-#'   \code{"two.sided"}.
+#'   \code{"two-sided"}.
 #' @param prop_loss_to_followup scalar. Overall proportion of subjects lost to
 #'   follow-up.
-#' @param h0 scalar. Threshold for comparing two mean values. Default is
-#'   \code{h0 = 0}.
+#' @param h0 scalar. Threshold for the hypothesis test. In a two-arm trial, the
+#'   margin for the difference in means between treatment and control. In a
+#'   single-arm trial, the absolute benchmark (performance goal) for the
+#'   treatment mean. Default is \code{h0 = 0}.
 #' @param futility_prob scalar. Probability of stopping early for futility.
 #' @param expected_success_prob scalar. Probability of stopping early for
 #'   success.
@@ -76,11 +78,11 @@
 #'   historical control group. Not used when \code{discount_function =
 #'   "identity"}.
 #' @param method character. Analysis method with respect to estimation of the
-#'   weight parameter alpha. Default method \code{"mc"} estimates alpha for each
-#'   Monte Carlo iteration. Alternate value \code{"fixed"} estimates alpha once
-#'   and holds it fixed throughout the analysis.  See the the
-#'   \code{\link[bayesDP]{bdpsurvival}} vignette \cr
-#'   \code{vignette("bdpsurvival-vignette", package="bayesDP")} for more
+#'   weight parameter alpha. Default method \code{"fixed"} estimates alpha once
+#'   and holds it fixed throughout the analysis. Alternate value \code{"mc"}
+#'   estimates alpha for each Monte Carlo iteration. See the
+#'   \code{\link[bayesDP]{bdpnormal}} vignette \cr
+#'   \code{vignette("bdpnormal-vignette", package="bayesDP")} for more
 #'   details.
 #'
 #' @return A list of output for a single trial simulation:
@@ -177,7 +179,8 @@ normalBACT <- function(
 ) {
 
   # Checking inputs
-  stopifnot((mu_treatment > 0 & sd_treatment > 0),
+  stopifnot((is.finite(mu_treatment) & sd_treatment > 0),
+            (is.null(mu_control) || (is.finite(mu_control) & sd_control > 0)),
             all(N_total > interim_look), length(lambda) == (length(lambda_time) + 1),
             EndofStudy > 0, block %% sum(rand_ratio)  == 0,
             (prop_loss_to_followup >= 0 & prop_loss_to_followup < 0.75),
@@ -269,7 +272,7 @@ normalBACT <- function(
       if (!is.null(mu_control)) {
         mu_c <- mean(data$Y[data$treatment == 0])
         sd_c <- sd(data$Y[data$treatment == 0])
-        N_c  <- length(data$treatment == 0)
+        N_c  <- length(data$Y[data$treatment == 0])
       } else {
         mu_c <- NULL
         sd_c <- NULL
@@ -279,7 +282,7 @@ normalBACT <- function(
       # Analyze data using discount function via bdpnormal
       post <- bdpnormal(mu_t              = mean(data$Y[data$treatment == 1]),
                         sigma_t           = sd(data$Y[data$treatment == 1]),
-                        N_t               = length(data$treatment == 1),
+                        N_t               = length(data$Y[data$treatment == 1]),
                         mu_c              = mu_c,
                         sigma_c           = sd_c,
                         N_c               = N_c,
@@ -303,12 +306,13 @@ normalBACT <- function(
       expected_success_test <- 0
 
       # Sub-sample values from posterior to use for imputation stage
+      # - mean and per-subject outcome variance from the same posterior draw
       id_impute <- sample(1:number_mcmc, N_impute)
       mu_treatment_imp <- post$posterior_treatment$posterior_mu[id_impute]
-      sd_treatment_imp <- sqrt(post$posterior_treatment$posterior_sigma2[id_impute])
+      sd_treatment_imp <- sqrt(post$posterior_treatment$posterior_flat_sigma2[id_impute])
       if (!is.null(mu_control)) {
         mu_control_imp <- post$posterior_control$posterior_mu[id_impute]
-        sd_control_imp <- sqrt(post$posterior_control$posterior_sigma2[id_impute])
+        sd_control_imp <- sqrt(post$posterior_control$posterior_flat_sigma2[id_impute])
       } else {
         mu_control_imp <- NULL
         sd_control_imp <- NULL
@@ -347,7 +351,7 @@ normalBACT <- function(
         if (!is.null(mu_control)) {
           mu_c  <- mean(data$Y[data$treatment == 0])
           sd_c  <- sd(data$Y[data$treatment == 0])
-          N_c   <- length(data$treatment == 0)
+          N_c   <- length(data$Y[data$treatment == 0])
         } else {
           mu_c  <- NULL
           sd_c  <- NULL
@@ -357,7 +361,7 @@ normalBACT <- function(
         # Analyze complete+imputed data using discount function via bdpnormal
         post_imp <- bdpnormal(mu_t              = mean(data$Y[data$treatment == 1]),
                               sigma_t           = sd(data$Y[data$treatment == 1]),
-                              N_t               = length(data$treatment == 1),
+                              N_t               = length(data$Y[data$treatment == 1]),
                               mu_c              = mu_c,
                               sigma_c           = sd_c,
                               N_c               = N_c,
@@ -392,11 +396,11 @@ normalBACT <- function(
         } else {
           effect_imp <- post_imp$posterior_treatment$posterior_mu
           if (alternative == "two-sided") {
-            success <- max(c(mean(effect_imp - mu_treatment > h0), mean(mu_treatment - effect_imp > h0)))
+            success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
           } else if (alternative == "greater") {
-            success <- mean(effect_imp - mu_treatment > h0)
+            success <- mean(effect_imp > h0)
           } else {
-            success <- mean(mu_treatment - effect_imp > h0)
+            success <- mean(effect_imp < h0)
           }
         }
 
@@ -434,7 +438,7 @@ normalBACT <- function(
         if (!is.null(mu_control)) {
           mu_c  <- mean(data$Y[data$treatment == 0])
           sd_c  <- sd(data$Y[data$treatment == 0])
-          N_c   <- length(data$treatment == 0)
+          N_c   <- length(data$Y[data$treatment == 0])
         } else {
           mu_c  <- NULL
           sd_c  <- NULL
@@ -444,7 +448,7 @@ normalBACT <- function(
         # Analyze complete+imputed data using discount function via bdpnormal
         post_imp <- bdpnormal(mu_t              = mean(data$Y[data$treatment == 1]),
                               sigma_t           = sd(data$Y[data$treatment == 1]),
-                              N_t               = length(data$treatment == 1),
+                              N_t               = length(data$Y[data$treatment == 1]),
                               mu_c              = mu_c,
                               sigma_c           = sd_c,
                               N_c               = N_c,
@@ -477,11 +481,11 @@ normalBACT <- function(
         } else {
           effect_imp <- post_imp$posterior_treatment$posterior_mu
           if (alternative == "two-sided") {
-            success <- max(c(mean(effect_imp - mu_treatment > h0), mean(mu_treatment - effect_imp > h0)))
+            success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
           } else if (alternative == "greater") {
-            success <- mean(effect_imp - mu_treatment > h0)
+            success <- mean(effect_imp > h0)
           } else {
-            success <- mean(mu_treatment - effect_imp > h0)
+            success <- mean(effect_imp < h0)
           }
         }
 
@@ -555,7 +559,7 @@ normalBACT <- function(
   if (!is.null(mu_control)) {
     mu_c  <- mean(data_final$Y[data_final$treatment == 0])
     sd_c  <- sd(data_final$Y[data_final$treatment == 0])
-    N_c   <- length(data_final$treatment == 0)
+    N_c   <- length(data_final$Y[data_final$treatment == 0])
   } else {
     mu_c  <- NULL
     sd_c  <- NULL
@@ -565,7 +569,7 @@ normalBACT <- function(
   # Analyze complete data using discount function via bdpnormal
   post_final <- bdpnormal(mu_t              = mean(data_final$Y[data_final$treatment == 1]),
                           sigma_t           = sd(data_final$Y[data_final$treatment == 1]),
-                          N_t               = length(data_final$treatment == 1),
+                          N_t               = length(data_final$Y[data_final$treatment == 1]),
                           mu_c              = mu_c,
                           sigma_c           = sd_c,
                           N_c               = N_c,
@@ -602,11 +606,11 @@ normalBACT <- function(
   } else {
     effect <- post_final$posterior_treatment$posterior_mu
     if (alternative == "two-sided") {
-      post_paa <- max(c(mean(effect - mu_treatment > h0), mean(mu_treatment - effect > h0)))
+      post_paa <- max(c(mean(effect > h0), mean(effect < h0)))
     } else if (alternative == "greater") {
-      post_paa <- mean(effect - mu_treatment > h0)
+      post_paa <- mean(effect > h0)
     } else {
-      post_paa <- mean(mu_treatment - effect > h0)
+      post_paa <- mean(effect < h0)
     }
   }
 
@@ -904,7 +908,7 @@ normal_analysis <- function(
   # Analyze complete data using discount function via bdpnormal
   post <- bdpnormal(mu_t               = mean(data$outcome[data$treatment == 1]),
                      sigma_t           = sd(data$outcome[data$treatment == 1]),
-                     N_t               = length(data$treatment == 1),
+                     N_t               = length(data$outcome[data$treatment == 1]),
                      mu_c              = mu_c,
                      sigma_c           = sd_c,
                      N_c               = N_c,
@@ -929,12 +933,13 @@ normal_analysis <- function(
   expected_success_test <- 0
 
   # Sub-sample values from posterior to use for imputation stage
+  # - mean and per-subject outcome variance from the same posterior draw
   id_impute <- sample(1:number_mcmc, N_impute)
   mu_treatment_imp <- post$posterior_treatment$posterior_mu[id_impute]
-  sd_treatment_imp <- sqrt(post$posterior_treatment$posterior_sigma2[id_impute])
+  sd_treatment_imp <- sqrt(post$posterior_treatment$posterior_flat_sigma2[id_impute])
   if (sum(data$treatment == 0) != 0) {
     mu_control_imp <- post$posterior_control$posterior_mu[id_impute]
-    sd_control_imp <- sqrt(post$posterior_control$posterior_sigma2[id_impute])
+    sd_control_imp <- sqrt(post$posterior_control$posterior_flat_sigma2[id_impute])
   } else {
     mu_control_imp <- NULL
     sd_control_imp <- NULL
@@ -983,7 +988,7 @@ normal_analysis <- function(
     # Analyze complete+imputed data using discount function via bdpnormal
     post_imp <- bdpnormal(mu_t              = mean(data$outcome[data$treatment == 1]),
                           sigma_t           = sd(data$outcome[data$treatment == 1]),
-                          N_t               = length(data$treatment == 1),
+                          N_t               = length(data$outcome[data$treatment == 1]),
                           mu_c              = mu_c,
                           sigma_c           = sd_c,
                           N_c               = N_c,
@@ -1013,7 +1018,7 @@ normal_analysis <- function(
         success <- mean(-effect_imp > h0)
       }
     } else {
-      effect_imp <- post_imp$final$posterior_mu
+      effect_imp <- post_imp$posterior_treatment$posterior_mu
       if (alternative == "two-sided") {
         success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
       } else if (alternative == "greater") {
@@ -1066,7 +1071,7 @@ normal_analysis <- function(
     # Analyze complete+imputed data using discount function via bdpnormal
     post_imp <- bdpnormal(mu_t              = mean(data$outcome[data$treatment == 1]),
                           sigma_t           = sd(data$outcome[data$treatment == 1]),
-                          N_t               = length(data$treatment == 1),
+                          N_t               = length(data$outcome[data$treatment == 1]),
                           mu_c              = mu_c,
                           sigma_c           = sd_c,
                           N_c               = N_c,
@@ -1096,7 +1101,7 @@ normal_analysis <- function(
         success <- mean(-effect_imp > h0)
       }
     } else {
-      effect_imp <- post_imp$final$posterior_mu
+      effect_imp <- post_imp$posterior_treatment$posterior_mu
       if (alternative == "two-sided") {
         success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
       } else if (alternative == "greater") {
@@ -1144,7 +1149,7 @@ normal_analysis <- function(
       post_paa <- mean(-effect > h0)
     }
   } else {
-    effect <- post$final$posterior_mu
+    effect <- post$posterior_treatment$posterior_mu
     if (alternative == "two-sided") {
       post_paa <- max(c(mean(effect > h0), mean(effect < h0)))
     } else if (alternative == "greater") {

@@ -14,8 +14,12 @@ hypothesis(
 )
 }
 \arguments{
-\item{delta}{numeric. Threshold set for margin in null hypothesis. The
-default is set to 0.}
+\item{delta}{numeric. Margin in the null hypothesis for two-arm designs;
+with \code{alternative = "less"}, the test is effect < -delta.
+For single-arm designs, the absolute performance goal for the treatment
+group: the event rate (binomial, must be in (0, 1)), the mean (normal) or
+the survival probability at the end of the study (time-to-event, where the
+default of 0 is replaced by 0.5). The default is set to 0.}
 
 \item{futility_prob}{numeric. Probability of futility. The default is 0.05.}
 
@@ -26,7 +30,7 @@ hypothesis. The default is 0.95.}
 
 \item{alternative}{character. The string specifying the alternative
 hypothesis, must be one of \code{"greater"} (default), \code{"less"} or
-\code{"two.sided"}.}
+\code{"two-sided"}.}
 
 \item{.data}{NULL. This should not be changed by the user.}
 }

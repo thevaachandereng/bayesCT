@@ -1,0 +1,93 @@
+input1 <- list(mu_treatment = 10.2, sd_treatment = 2,
+               mu_control = 10, sd_control = 2,
+               N_total = 1000, EndofStudy = 10,
+               number_mcmc = 10000)
+
+input2 <- list(mu_treatment = 10, sd_treatment = 2,
+               N_total = 100, EndofStudy = 10,
+               N_impute = 5, number_mcmc = 2000)
+
+input3 <- list(mu_treatment = -1.5, sd_treatment = 1,
+               N_total = 50, EndofStudy = 10,
+               number_mcmc = 2000, h0 = -2.5)
+
+input4 <- list(mu_treatment = 10, sd_treatment = 2,
+               mu_control = 10, sd_control = 2,
+               N_total = 200, EndofStudy = 10, lambda = 2,
+               interim_look = 120, N_impute = 5, number_mcmc = 1000)
+
+input5 <- list(mu_treatment = 0, sd_treatment = 1,
+               mu_control = -0.5, sd_control = 1,
+               N_total = 50, EndofStudy = 10,
+               number_mcmc = 2000)
+
+context("")
+test_that("The normalBACT effect posterior SD is the conjugate value", {
+  set.seed(300)
+  out <- do.call(normalBACT, input1)
+  sd_conj <- sqrt(input1$sd_treatment^2 / out$N_treatment +
+                  input1$sd_control^2 / out$N_control)
+  # Same seed and data, with h0 one conjugate SD below the posterior mean
+  input1$h0 <- out$est_final - sd_conj
+  set.seed(300)
+  expect_equal(do.call(normalBACT, input1)$post_prob_accept_alternative,
+               pnorm(1), tolerance = 0.03)
+})
+
+context("")
+test_that("The normalBACT single-arm h0 is an absolute benchmark", {
+  set.seed(400)
+  input2$h0 <- 9
+  expect_gt(do.call(normalBACT, input2)$post_prob_accept_alternative, 0.95)
+  input2$alternative <- "two-sided"
+  expect_gt(do.call(normalBACT, input2)$post_prob_accept_alternative, 0.95)
+  input2$h0 <- 11
+  input2$alternative <- "less"
+  expect_gt(do.call(normalBACT, input2)$post_prob_accept_alternative, 0.95)
+  input2$alternative <- "greater"
+  expect_lt(do.call(normalBACT, input2)$post_prob_accept_alternative, 0.05)
+  input2$h0 <- 8.5
+  input2$interim_look <- 60
+  expect_equal(do.call(normalBACT, input2)$stop_expected_success, 1)
+})
+
+context("")
+test_that("The normalBACT mean can be zero or negative", {
+  set.seed(500)
+  out <- do.call(normalBACT, input3)
+  expect_lt(out$est_final, 0)
+  expect_gt(out$post_prob_accept_alternative, 0.95)
+  input3$mu_treatment <- 0
+  expect_error(do.call(normalBACT, input3), NA)
+  input3$sd_treatment <- 0
+  expect_error(do.call(normalBACT, input3))
+})
+
+context("")
+test_that("The normalBACT checks the control mean and SD", {
+  set.seed(600)
+  expect_error(do.call(normalBACT, input5), NA)
+  input5$sd_control <- 0
+  expect_error(do.call(normalBACT, input5), "sd_control")
+  input5$sd_control <- NULL
+  expect_error(do.call(normalBACT, input5), "sd_control")
+  input5$sd_control <- 1
+  input5$mu_control <- NA
+  expect_error(do.call(normalBACT, input5), "mu_control")
+})
+
+context("")
+test_that("The normalBACT imputes outcomes with the outcome SD", {
+  set.seed(700)
+  sigma_t <- NULL
+  local_mocked_bindings(
+    bdpnormal = function(...) {
+      sigma_t <<- c(sigma_t, list(...)$sigma_t)
+      bayesDP::bdpnormal(...)
+    },
+    .package = "bayesCT")
+  do.call(normalBACT, input4)
+  # Interim fit first, final fit last and the imputed datasets in between
+  sigma_impute <- sigma_t[-c(1, length(sigma_t))]
+  expect_gt(mean(sigma_impute) / sigma_t[1], 0.85)
+})

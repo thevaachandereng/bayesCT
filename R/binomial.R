@@ -12,6 +12,11 @@
 #' @param N0_control scalar. Sample size of the historical control arm.
 #' @param prior vector. Prior values of beta rate, Beta(a0, b0). The default is
 #'   set to Beta(1, 1).
+#' @param h0 scalar. For a single-arm design, the performance goal for the
+#'   proportion of events, which must be between 0 and 1. For a two-arm design,
+#'   the margin for the difference in proportions between the treatment and
+#'   control arms. Default is \code{h0 = 0}, which is valid only for two-arm
+#'   designs.
 #' @inheritParams normalBACT
 #'
 #' @return A list of output for a single trial simulation:
@@ -102,6 +107,11 @@ binomialBACT <- function(
   # Checking p_control
   if (!is.null(p_control)) {
     stopifnot(p_control > 0 & p_control < 1)
+  }
+
+  # Checking h0 as the performance goal for single arm
+  if (is.null(p_control)) {
+    stopifnot(h0 > 0 & h0 < 1)
   }
 
   # Checking historical data for treatment group
@@ -321,11 +331,11 @@ binomialBACT <- function(
         } else {
           effect_imp <- post_imp$final$posterior
           if (alternative == "two-sided") {
-            success <- max(c(mean(effect_imp - p_treatment > h0), mean(p_treatment - effect_imp > h0)))
+            success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
           } else if (alternative == "greater") {
-            success <- mean(effect_imp - p_treatment > h0)
+            success <- mean(effect_imp > h0)
           } else {
-            success <- mean(p_treatment - effect_imp > h0)
+            success <- mean(effect_imp < h0)
           }
         }
 
@@ -401,11 +411,11 @@ binomialBACT <- function(
         } else {
           effect_imp <- post_imp$final$posterior
           if (alternative == "two-sided") {
-            success <- max(c(mean(effect_imp - p_treatment > h0), mean(p_treatment - effect_imp > h0)))
+            success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
           } else if (alternative == "greater") {
-            success <- mean(effect_imp - p_treatment > h0)
+            success <- mean(effect_imp > h0)
           } else {
-            success <- mean(p_treatment - effect_imp > h0)
+            success <- mean(effect_imp < h0)
           }
         }
 
@@ -516,11 +526,11 @@ binomialBACT <- function(
   } else {
     effect <- post_final$final$posterior
     if (alternative == "two-sided") {
-      post_paa <- max(c(mean(effect - p_treatment > h0), mean(p_treatment - effect > h0)))
+      post_paa <- max(c(mean(effect > h0), mean(effect < h0)))
     } else if (alternative == "greater") {
-      post_paa <- mean(effect - p_treatment > h0)
+      post_paa <- mean(effect > h0)
     } else {
-      post_paa <- mean(p_treatment - effect > h0)
+      post_paa <- mean(effect < h0)
     }
   }
 
@@ -675,12 +685,18 @@ beta_prior <- function(a0 = 1, b0 = 1, .data = NULL) {
 #' @param complete vector. Similar length as treatment and outcome variable, 1
 #'   for complete outcome, 0 for loss to follow up. If complete is not provided,
 #'   the dataset is assumed to be complete.
+#' @param p_treatment numeric. Not used; kept for backward compatibility.
 #' @param N_max_treatment integer. Maximum allowable sample size for the
 #'   treatment arm (including the currently enrolled subjects). Default is NULL,
 #'   meaning we are already at the final analysis.
 #' @param N_max_control integer. Maximum allowable sample size for the control
 #'   arm (including the currently enrolled subjects). Default is NULL, meaning
 #'   we are already at the final analysis.
+#' @param h0 scalar. For a single-arm design, the performance goal for the
+#'   proportion of events, which must be between 0 and 1. For a two-arm design,
+#'   the margin for the difference in proportions between the treatment and
+#'   control arms. Default is \code{h0 = 0}, which is valid only for two-arm
+#'   designs.
 #' @inheritParams normalBACT
 #' @inheritParams binomialBACT
 #'
@@ -768,6 +784,11 @@ binomial_analysis <- function(
   # If 'complete' is NULL, assume the data is complete
   if (is.null(complete)) {
     complete <- rep(1, length(outcome))
+  }
+
+  # Checking h0 as the performance goal for single arm
+  if (sum(treatment == 0) == 0) {
+    stopifnot(h0 > 0 & h0 < 1)
   }
 
   # Final analysis or interim?
@@ -1061,11 +1082,11 @@ binomial_analysis <- function(
   } else {
     effect <- post$final$posterior
     if (alternative == "two-sided") {
-      success <- max(c(mean(effect > h0), mean(effect < h0)))
+      post_paa <- max(c(mean(effect > h0), mean(effect < h0)))
     } else if (alternative == "greater") {
-      success <- mean(effect > h0)
+      post_paa <- mean(effect > h0)
     } else {
-      success <- mean(effect < h0)
+      post_paa <- mean(effect < h0)
     }
   }
 

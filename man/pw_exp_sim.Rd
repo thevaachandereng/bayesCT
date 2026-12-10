@@ -9,7 +9,8 @@ pw_exp_sim(hazard, n, maxtime = NULL, cutpoint = NULL)
 \arguments{
 \item{hazard}{vector. The constant hazard rates for exponential failures.}
 
-\item{n}{scalar. The number of outcomes for simulation.}
+\item{n}{scalar. The number of outcomes for simulation. If 0, an empty
+dataset is returned.}
 
 \item{maxtime}{scalar. maximum time before end of study.}
 

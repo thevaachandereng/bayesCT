@@ -21,7 +21,8 @@ a dataset with simulated follow-up time (time) and respective event indicator (1
 }
 \description{
 Imputation of time-to-event outcomes using
-the piecewise constant hazard exponential function.
+the piecewise constant hazard exponential function, conditional on no event
+before the observed time.
 }
 \examples{
 pw_exp_impute(time = c(120), c(0.005, 0.001), 110, 40)

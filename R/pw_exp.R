@@ -5,7 +5,8 @@
 #'
 #' @param hazard vector. The constant hazard rates for exponential failures.
 #' @param cutpoint vector. The change-point vector indicating time when the hazard rates change.
-#' @param n scalar. The number of outcomes for simulation.
+#' @param n scalar. The number of outcomes for simulation. If 0, an empty
+#'   dataset is returned.
 #' @param maxtime scalar. maximum time before end of study.
 #'
 #' @return a dataset with simulated follow-up time (time) and respective event indicator (1 = event,
@@ -24,8 +25,8 @@ pw_exp_sim <- function(hazard, n, maxtime = NULL, cutpoint = NULL) {
   #make sure hazard is positive
   if(any(hazard < 0)) {stop("At least one of the hazard rate(s) is less than 0!")}
 
-  # make sure n is positive integer
-  if(n <= 0 | n %% 1 != 0 ) {stop("The number of simulations need to be a positive integer!") }
+  # make sure n is non-negative integer
+  if(n < 0 | n %% 1 != 0 ) {stop("The number of simulations need to be a non-negative integer!") }
 
   #make sure maxtime is positive or null
   if(!is.null(maxtime)){
@@ -47,6 +48,11 @@ pw_exp_sim <- function(hazard, n, maxtime = NULL, cutpoint = NULL) {
     if(!is.null(cutpoint)){
       stop("cutpoint needs to be null if length of hazard is 1!")
     }
+  }
+
+  # return an empty dataset if there is nothing to simulate
+  if(n == 0) {
+    return(data.frame(time = numeric(0), event = numeric(0)))
   }
 
   # generate exp(1)
@@ -99,7 +105,8 @@ pw_exp_sim <- function(hazard, n, maxtime = NULL, cutpoint = NULL) {
 #' @title Imputes time-to-event outcomes.
 #'
 #' @description Imputation of time-to-event outcomes using
-#' the piecewise constant hazard exponential function.
+#' the piecewise constant hazard exponential function, conditional on no event
+#' before the observed time.
 #'
 #' @param time vector. The observed time for patient that have had no event or passed maxtime.
 #' @param hazard vector. The constant hazard rates for exponential failures.
@@ -148,46 +155,18 @@ pw_exp_impute <- function(time, hazard, maxtime = NULL, cutpoint = NULL) {
     }
   }
 
-  # generate exp(1)
-  x <- rexp(length(time))
+  # cumulative hazard at the start of each piece
+  start   <- c(0, cutpoint)
+  cum_haz <- cumsum(c(0, hazard[-length(hazard)] * diff(start)))
 
-  large <- max(time) + 1
+  # cumulative hazard at the observed time
+  index   <- findInterval(time, start)
+  haz_obs <- cum_haz[index] + hazard[index] * (time - start[index])
 
-  t <- rep(NA, length(time))
-
-  for(k in 1:length(time)){
-
-      if(is.null(cutpoint)) {
-        t[k] <- x[k] / hazard + time[k]
-      }
-
-      if(length(cutpoint) >= 1) {
-        index    <- min(which(time[k] < c(cutpoint, large)))
-        interval <- c(time[k], cutpoint[index:length(cutpoint)])
-        haz      <- hazard[index:length(hazard)]
-        lamtau   <- NULL
-        if(length(cutpoint) > 1){
-          lamtau <- rep(NA, (length(haz) - 1))
-          if(length(lamtau) > 0){
-            for(h in 1:(length(haz) - 1)){
-              lamtau[h] <- haz[h] * (interval[h + 1] - interval[h])
-            }
-          }
-        }
-        lamtau[length(lamtau) + 1] <- 99999
-        lamtau  <- cumsum(lamtau)
-        cp <- function(p){
-          index <- min(which(p < lamtau))
-          if(p < lamtau[1]){
-            return(p / hazard[1])
-          }
-          else if(p >= lamtau[1]){
-            return(((p - lamtau[(index - 1)]) / hazard[index] + cutpoint[index - 1]))
-          }
-        }
-        t[k] <- cp(x[k]) + time[k]
-      }
-  }
+  # add exp(1) to the cumulative hazard and invert it to get the event time
+  target  <- haz_obs + rexp(length(time))
+  index   <- findInterval(target, cum_haz)
+  t       <- start[index] + (target - cum_haz[index]) / hazard[index]
 
   if(!is.null(maxtime)){
     # if maxtime is lower than observed time, censor the data

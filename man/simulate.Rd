@@ -26,7 +26,7 @@ A list with results of the simulation (power and type I error) and
     data frame. A data frame with the interim look and power at each look.}
   \item{\code{type1_error}}{
     scalar. The type I error or the proportion of times the trial rejects the null
-    when the parameters are simulated under the null hypothesis.}
+    when the parameters are simulated at the boundary of the null hypothesis.}
   \item{\code{est_final}}{
     vector. The final estimate of the difference in posterior estimate of
     treatment and posterior estimate of the control group for all the
@@ -40,7 +40,7 @@ A list with results of the simulation (power and type I error) and
   \item{\code{stop_futility}}{
     vector. Did the trial stop for futility during imputation of patient
     who had loss to follow up? 1 for yes and 0 for no.}
-  \item{\code{stop_expected_success}}{
+  \item{\code{stop_expect_success}}{
     vector. Did the trial stop for early success during imputation of patient
     who had loss to follow up? 1 for yes and 0 for no.}
 
@@ -49,4 +49,15 @@ A list with results of the simulation (power and type I error) and
 \description{
 Wrapper function for complete binomial and normal function to
   compute power and type I error.
+}
+\details{
+The type I error is simulated with the same design, h0 and
+  alternative as the power, with the true treatment parameter moved to the
+  boundary of the null hypothesis. For a single-arm trial, p_treatment
+  (binomial) or mu_treatment (normal) is set to h0, and hazard_treatment
+  (survival) is scaled so that the survival at EndofStudy equals h0 (0.5
+  when h0 = 0). For a two-arm trial, the treatment effect is set to h0, or
+  -h0 for \code{alternative = "less"}: p_treatment = p_control + h0,
+  mu_treatment = mu_control + h0 and hazard_treatment = hazard_control *
+  exp(h0), as the survival effect is the log hazard ratio.
 }

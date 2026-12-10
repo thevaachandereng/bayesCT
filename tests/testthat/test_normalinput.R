@@ -25,3 +25,65 @@ test_that("The data binomial are", {
                            complete  = normaldata$complete)$outcome,
                normaldata$outcome)
 })
+
+
+input_analysis <- list(treatment = c(rep(1, 50), rep(0, 150)),
+                       outcome   = c(10 + 2 * scale(1:50), 9 + 2 * scale(1:150)),
+                       N_impute  = 5)
+
+context("")
+test_that("The normal_analysis effect posterior SD is the conjugate value", {
+  set.seed(600)
+  # Arm means differ by 1 and both arm SDs are 2
+  sd_conj <- sqrt(2^2 / 50 + 2^2 / 150)
+  input_analysis$h0 <- 1 - sd_conj
+  out <- suppressMessages(do.call(normal_analysis, input_analysis))
+  expect_equal(out$post_prob_accept_alternative, pnorm(1), tolerance = 0.02)
+})
+
+
+input_impute <- list(treatment   = rep(c(1, 0), each = 100),
+                     outcome     = c(10 + 2 * scale(1:100), 9 + 2 * scale(1:100)),
+                     complete    = rep(c(1, 0), 100),
+                     N_impute    = 5,
+                     number_mcmc = 1000)
+
+context("")
+test_that("The normal_analysis imputes outcomes with the outcome SD", {
+  set.seed(700)
+  sigma_t <- NULL
+  local_mocked_bindings(
+    bdpnormal = function(...) {
+      sigma_t <<- c(sigma_t, list(...)$sigma_t)
+      bayesDP::bdpnormal(...)
+    },
+    .package = "bayesCT")
+  suppressMessages(do.call(normal_analysis, input_impute))
+  # Complete-case fit first and the imputed datasets after
+  expect_gt(mean(sigma_t[-1]) / sigma_t[1], 0.85)
+})
+
+
+input_single <- list(treatment   = rep(1, 100),
+                     outcome     = c(10 + 2 * scale(1:100)),
+                     complete    = rep(c(1, 0), 50),
+                     N_impute    = 5,
+                     number_mcmc = 1000)
+
+context("")
+test_that("The single-arm normal_analysis h0 is an absolute benchmark", {
+  set.seed(800)
+  input_single$h0 <- 9
+  out <- suppressMessages(do.call(normal_analysis, input_single))
+  expect_gt(out$post_prob_accept_alternative, 0.95)
+  input_single$alternative <- "two-sided"
+  out <- suppressMessages(do.call(normal_analysis, input_single))
+  expect_gt(out$post_prob_accept_alternative, 0.95)
+  input_single$h0 <- 11
+  input_single$alternative <- "less"
+  out <- suppressMessages(do.call(normal_analysis, input_single))
+  expect_gt(out$post_prob_accept_alternative, 0.95)
+  input_single$alternative <- "greater"
+  out <- suppressMessages(do.call(normal_analysis, input_single))
+  expect_lt(out$post_prob_accept_alternative, 0.05)
+})
