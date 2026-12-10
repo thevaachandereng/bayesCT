@@ -11,3 +11,5 @@
 ^LICENSE\.md$
 ^cran-comments\.md$
 ^\.claude$
+^\.superpowers$
+^vignettes/.*\.(R|html)$
