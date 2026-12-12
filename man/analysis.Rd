@@ -20,11 +20,11 @@ analysis(
 
 \item{N_max_treatment}{integer. Maximum allowable sample size for the
 treatment arm (including the currently enrolled subjects). Default is NULL,
-meaning we are already at the final analysis.}
+meaning the enrollment of the arm is complete.}
 
 \item{N_max_control}{integer. Maximum allowable sample size for the control
 arm (including the currently enrolled subjects). Default is NULL, meaning
-we are already at the final analysis.}
+the enrollment of the arm is complete.}
 
 \item{.data}{NULL. Stores the binomial data for analysis. Should not be
 edited by user.}

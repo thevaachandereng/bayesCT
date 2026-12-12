@@ -142,13 +142,13 @@ Patient enrollment is assumed to follow a Poisson process. The default enrollmen
 \[
 \lambda_d = \left\{
 \begin{array}{ll}
-      0.3 & d = 1, \ldots, 26 \\
-      1 & d \geq 27 \\
+      0.3 & d = 1, \ldots, 25 \\
+      1 & d \geq 26 \\
 \end{array}
 \right.
 \]
 
-That is, the first rate is used up to and including the day after the knot, and the knot is counted from the first day of the enrollment process. For more details, please see the Recruitment section of `vignette("bayesCT", package = "bayesCT")`. This enrollment scheme is illustrated below.
+That is, the first rate is used up to and including the day of the knot, and the knot is counted from the first day of the enrollment process. For more details, please see the Recruitment section of `vignette("bayesCT", package = "bayesCT")`. This enrollment scheme is illustrated below.
 
 ```{r opcenrollment}
 value <- value %>%
@@ -183,7 +183,7 @@ output <- value %>%
   simulate(no_of_sim = 2)
 ```
 
-Next, we'll illustrate imputations for imputing outcomes for subjects lost to follow-up or not yet followed up at an interim look, and for subjects not yet enrolled. We'll carry out 5 imputations and draw 1000 values from the posterior of each imputation.
+Next, we'll illustrate imputations for imputing outcomes for subjects not yet followed up at an interim look, and for subjects not yet enrolled. We'll carry out 5 imputations and draw 1000 values from the posterior of each imputation.
 
 ```{r opcimpute}
 value <- value %>%

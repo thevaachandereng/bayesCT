@@ -50,7 +50,7 @@ enrollment <- function(param, N_total, time = NULL) {
   else {
     while (length(output) < N_total) {
       count <- count + 1
-      index <- min(c(which(time >= (count - 1)), length(param)))
+      index <- min(c(which(time >= count), length(param)))
       output <- c(output, rep(count, rpois(1, param[index])))
     }
   }

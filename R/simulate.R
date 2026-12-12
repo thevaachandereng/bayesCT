@@ -40,11 +40,11 @@
 #'     vector. The number of patients enrolled in the trial (sum of control
 #'     and experimental group for each simulation).}
 #'   \item{\code{stop_futility}}{
-#'     vector. Did the trial stop for futility during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     vector. Did the trial stop for futility at an interim look? 1 for yes
+#'     and 0 for no.}
 #'   \item{\code{stop_expect_success}}{
-#'     vector. Did the trial stop for early success during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     vector. Did the trial stop for expected success at an interim look? 1 for
+#'     yes and 0 for no.}
 #'
 #' }
 #'

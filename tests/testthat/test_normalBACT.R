@@ -91,3 +91,47 @@ test_that("The normalBACT imputes outcomes with the outcome SD", {
   sigma_impute <- sigma_t[-c(1, length(sigma_t))]
   expect_gt(mean(sigma_impute) / sigma_t[1], 0.85)
 })
+
+input6 <- list(mu_treatment = 10, sd_treatment = 1, h0 = 8, N_total = 100,
+               lambda = 5, interim_look = 60, EndofStudy = 5,
+               prop_loss_to_followup = 0.3, N_impute = 3, number_mcmc = 1000)
+
+context("")
+test_that("The normalBACT predictions leave out subjects lost to follow-up", {
+  set.seed(800)
+  N_t <- NULL
+  local_mocked_bindings(
+    bdpnormal = function(...) {
+      N_t <<- c(N_t, list(...)$N_t)
+      bayesDP::bdpnormal(...)
+    },
+    .package = "bayesCT")
+  out <- do.call(normalBACT, input6)
+  expect_equal(out$stop_expected_success, 1)
+  # Interim fit, expected success and futility fits by imputation, final fit
+  expect_equal(N_t[c(2, 4, 6)], rep(out$N_complete, 3))
+  expect_equal(N_t[c(3, 5, 7)], rep(70, 3))
+})
+
+
+input7 <- list(mu_treatment = 10.5, sd_treatment = 1, mu_control = 10,
+               sd_control = 1, N_total = 100, lambda = 1,
+               interim_look = c(20, 30), EndofStudy = 365, N_impute = 2,
+               number_mcmc = 1000)
+
+context("")
+test_that("The normalBACT skips looks without two complete subjects in each arm", {
+  set.seed(900)
+  skipped <- capture_warnings(out <- do.call(normalBACT, input7))
+  expect_equal(length(skipped), 2)
+  expect_match(skipped[1], "20 subjects is skipped")
+  expect_match(skipped[2], "30 subjects is skipped")
+  expect_equal(out$N_enrolled, 100)
+  expect_equal(out$stop_futility + out$stop_expected_success, 0)
+  expect_true(is.na(out$est_interim))
+  # Single arm
+  input7$mu_control <- input7$sd_control <- NULL
+  skipped <- capture_warnings(out <- do.call(normalBACT, input7))
+  expect_equal(length(skipped), 2)
+  expect_equal(out$N_enrolled, 100)
+})

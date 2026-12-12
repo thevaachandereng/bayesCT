@@ -24,6 +24,19 @@
   deviation of the posterior mean instead of the standard deviation of the
   outcome.
 * `binomial_analysis()` and `normal_analysis()` no longer fail for one-arm data.
+* `normal_analysis()` based `stop_futility` on the predictive probability of
+  success with the enrolled subjects instead of the maximum sample size.
+* `binomial_analysis()` and `normal_analysis()` now enroll each arm up to
+  `N_max_treatment` and `N_max_control` in an interim analysis. Previously they
+  failed or used too many subjects. The maximum can be given for one arm only.
+* `binomialBACT()` and `normalBACT()` no longer count subjects lost to follow-up
+  in the predictive probabilities at an interim look, as the final analysis
+  excludes them.
+* `binomialBACT()` and `normalBACT()` now skip an interim look, with a warning,
+  if an arm has too few subjects with complete data, instead of failing.
+* `enrollment()` now changes the rate on the day after the knot, instead of one
+  day later.
+* The error message of `randomization()` for an invalid block size is corrected.
 * The documentation now gives `alternative = "two-sided"`, the value the
   functions accept.
 

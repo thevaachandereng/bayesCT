@@ -87,3 +87,59 @@ test_that("The single-arm normal_analysis h0 is an absolute benchmark", {
   out <- suppressMessages(do.call(normal_analysis, input_single))
   expect_lt(out$post_prob_accept_alternative, 0.05)
 })
+
+
+input_interim <- list(treatment       = c(rep(1, 25), rep(0, 15)),
+                      outcome         = c(10 + 2 * scale(1:25), 9.5 + 2 * scale(1:15)),
+                      N_max_treatment = 50,
+                      N_max_control   = 60,
+                      N_impute        = 2,
+                      number_mcmc     = 1000)
+
+context("")
+test_that("The normal_analysis enrolls each arm up to its maximum", {
+  set.seed(900)
+  N_t <- N_c <- NULL
+  local_mocked_bindings(
+    bdpnormal = function(...) {
+      N_t <<- c(N_t, list(...)$N_t)
+      N_c <<- c(N_c, list(...)$N_c)
+      bayesDP::bdpnormal(...)
+    },
+    .package = "bayesCT")
+  do.call(normal_analysis, input_interim)
+  # Interim fit, then expected success and futility fits by imputation
+  expect_equal(N_t, c(25, 25, 50, 25, 50))
+  expect_equal(N_c, c(15, 15, 60, 15, 60))
+  # Only the treatment arm is still enrolling
+  N_t <- N_c <- NULL
+  input_interim$N_max_control <- NULL
+  do.call(normal_analysis, input_interim)
+  expect_equal(N_t, c(25, 25, 50, 25, 50))
+  expect_equal(N_c, rep(15, 5))
+  # An arm cannot be above its maximum
+  input_interim$N_max_treatment <- 20
+  input_interim$N_max_control   <- 60
+  expect_error(do.call(normal_analysis, input_interim), "exceeds maximum")
+})
+
+
+input_futility <- list(treatment       = rep(c(1, 0), each = 25),
+                       outcome         = c(0.4 + scale(1:25), scale(1:25)),
+                       N_max_treatment = 500,
+                       N_max_control   = 500,
+                       N_impute        = 50,
+                       number_mcmc     = 1000)
+
+context("")
+test_that("The normal_analysis futility is based on the maximum sample size", {
+  set.seed(1000)
+  # Success is unlikely with the enrolled subjects but likely at the maximum
+  out <- do.call(normal_analysis, input_futility)
+  expect_lt(out$post_prob_accept_alternative, 0.95)
+  expect_equal(out$stop_expected_success, 0)
+  expect_equal(out$stop_futility, 0)
+  # Success is unlikely at the maximum
+  input_futility$outcome <- c(scale(1:25) - 0.8, scale(1:25))
+  expect_equal(do.call(normal_analysis, input_futility)$stop_futility, 1)
+})

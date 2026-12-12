@@ -57,14 +57,15 @@
 #'     scalar. The final estimate of the difference in posterior estimate of
 #'     treatment and posterior estimate of the control group.}
 #'   \item{\code{stop_futility}}{
-#'     scalar. Did the trial stop for futility during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     scalar. Did the trial stop for futility at an interim look? 1 for yes
+#'     and 0 for no.}
 #'   \item{\code{stop_expected_success}}{
-#'     scalar. Did the trial stop for early success during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     scalar. Did the trial stop for expected success at an interim look? 1 for
+#'     yes and 0 for no.}
 #'   \item{\code{est_interim}}{
 #'     scalar. The interim estimate of the difference in posterior estimate of
-#'     treatment and posterior estimate of the control group.}
+#'     treatment and posterior estimate of the control group, or NA if all
+#'     interim looks are skipped.}
 #' }
 #'
 #' @importFrom stats rbinom glm
@@ -193,6 +194,10 @@ binomialBACT <- function(
   stop_futility         <- 0
   stop_expected_success <- 0
 
+  # Assigning stage trial stopped and interim fit given all looks are skipped
+  stage_trial_stopped <- N_total
+  post                <- NULL
+
   if (length(analysis_at_enrollnumber) > 1) {
     for (i in 1:(length(analysis_at_enrollnumber) - 1)) {
 
@@ -200,8 +205,8 @@ binomialBACT <- function(
       # Indicators for subject type:
       # - subject_enrolled:        subject has data present in the current look
       # - subject_impute_success:  subject has data present in the current look but has not
-      #                            reached end of study or subject is loss to follow-up;
-      #                            needs imputation
+      #                            reached end of study, needs imputation; or subject is
+      #                            loss to follow-up, left out of the predictions
       # - subject_impute_futility: subject has no data present in the current look;
       #                            needs imputation
       data_interim <- data_total %>%
@@ -217,6 +222,17 @@ binomialBACT <- function(
       data <- data_interim %>%
         filter(subject_enrolled,
                !subject_impute_success)
+
+      # Skip the look if an arm does not have a subject with complete data
+      N_arm <- sum(data$treatment == 1)
+      if (!is.null(p_control)) {
+        N_arm <- c(N_arm, sum(data$treatment == 0))
+      }
+      if (any(N_arm < 1)) {
+        warning("The interim look at ", analysis_at_enrollnumber[i],
+                " subjects is skipped, as an arm has no subjects with complete data!")
+        next
+      }
 
       # MLE of data at interim analysis
       #MLE_int <- glm(Y ~ treatment, data = data, family = "binomial")
@@ -285,8 +301,10 @@ binomialBACT <- function(
           select(-Y_impute)
 
         # Create enrolled subject data frame for discount function analysis
+        # - Subset out patients loss to follow-up, as in the final analysis
         data <- data_success_impute %>%
-          filter(subject_enrolled)
+          filter(subject_enrolled,
+                 !loss_to_fu)
 
         # Assigning input for control arm given it is a single or double arm
         if (!is.null(p_control)) {
@@ -369,7 +387,9 @@ binomialBACT <- function(
           select(-Y_impute)
 
         # Create enrolled subject data frame for discount function analysis
-        data <- data_futility_impute
+        # - Subset out patients loss to follow-up, as in the final analysis
+        data <- data_futility_impute %>%
+          filter(!loss_to_fu)
 
         if (!is.null(p_control)) {
           y_c <- sum(data$Y[data$treatment == 0])
@@ -455,7 +475,9 @@ binomialBACT <- function(
     ##############################################################################
 
     # Estimation of the posterior of the difference
-    if (!is.null(p_control)) {
+    if (is.null(post)) {
+      effect_int <- NA
+    } else if (!is.null(p_control)) {
       if (alternative == "two-sided") {
         effect_int <- post$posterior_treatment$posterior - post$posterior_control$posterior
       } else if (alternative == "greater") {
@@ -690,10 +712,10 @@ beta_prior <- function(a0 = 1, b0 = 1, .data = NULL) {
 #' @param p_treatment numeric. Not used; kept for backward compatibility.
 #' @param N_max_treatment integer. Maximum allowable sample size for the
 #'   treatment arm (including the currently enrolled subjects). Default is NULL,
-#'   meaning we are already at the final analysis.
+#'   meaning the enrollment of the arm is complete.
 #' @param N_max_control integer. Maximum allowable sample size for the control
 #'   arm (including the currently enrolled subjects). Default is NULL, meaning
-#'   we are already at the final analysis.
+#'   the enrollment of the arm is complete.
 #' @param h0 scalar. For a single-arm design, the performance goal for the
 #'   proportion of events, which must be between 0 and 1. For a two-arm design,
 #'   the margin for the difference in proportions between the treatment and
@@ -795,18 +817,22 @@ binomial_analysis <- function(
     }
   }
 
-  # Final analysis or interim?
-  if (is.null(N_max_treatment) & is.null(N_max_control)) {
-    final_analysis <- TRUE
+  # If the maximum of an arm is NULL, the enrollment of the arm is complete
+  if (is.null(N_max_treatment)) {
     N_max_treatment <- sum(treatment == 1)
-    N_max_control   <- sum(treatment == 0)
-  } else if (length(complete) < (N_max_treatment + N_max_control)) {
-    final_analysis <- FALSE
-    # Number of subjects still to enroll
-    N_horizon <- N_max_treatment + N_max_control - length(complete)
-  } else if (length(complete) == (N_max_treatment + N_max_control)) {
-    final_analysis <- TRUE
-  } else if (length(complete) > (N_max_treatment + N_max_control)) {
+  }
+  if (is.null(N_max_control)) {
+    N_max_control <- sum(treatment == 0)
+  }
+
+  # Number of subjects still to enroll in each arm
+  N_horizon_treatment <- N_max_treatment - sum(treatment == 1)
+  N_horizon_control   <- N_max_control - sum(treatment == 0)
+  N_horizon           <- N_horizon_treatment + N_horizon_control
+
+  # Final analysis or interim?
+  final_analysis <- N_horizon == 0
+  if (N_horizon < 0 | (!final_analysis & min(N_horizon_treatment, N_horizon_control) < 0)) {
     stop("Number of enrolled subjects exceeds maximum defined in analysis plan!")
   }
   if (final_analysis) {
@@ -822,7 +848,7 @@ binomial_analysis <- function(
   # = N_max_treatment + N_max_control - number of subjects currently enrolled
   if (!final_analysis) {
     data_horizon <- data.frame(
-      "treatment"        = c(rep(1, N_max_treatment), rep(0, N_max_control)),
+      "treatment"        = c(rep(1, N_horizon_treatment), rep(0, N_horizon_control)),
       "outcome"          = rep(NA, N_horizon),
       "complete"         = rep(0, N_horizon),
       "subject_enrolled" = rep(FALSE, N_horizon)

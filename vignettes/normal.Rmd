@@ -155,13 +155,13 @@ Patient enrollment is assumed to follow a Poisson process. The default enrollmen
 \[
 \lambda_d = \left\{
 \begin{array}{ll}
-      0.4 & d = 1, \ldots, 41 \\
-      0.7 & d \geq 42 \\
+      0.4 & d = 1, \ldots, 40 \\
+      0.7 & d \geq 41 \\
 \end{array}
 \right.
 \]
 
-That is, the first rate is used up to and including the day after the knot, and the knot is counted from the first day of the enrollment process. For more details, please see the Recruitment section of `vignette("bayesCT", package = "bayesCT")`. This enrollment scheme is illustrated below.
+That is, the first rate is used up to and including the day of the knot, and the knot is counted from the first day of the enrollment process. For more details, please see the Recruitment section of `vignette("bayesCT", package = "bayesCT")`. This enrollment scheme is illustrated below.
 
 ```{r opcenroll}
 value <- value %>%
@@ -190,7 +190,7 @@ output <- value %>%
   simulate(no_of_sim = 2)
 ```
 
-Next, we'll illustrate imputations for imputing outcomes at the interim looks. The outcomes of enrolled subjects who are lost to follow-up or have not yet completed the study are imputed to compute the probability of expected success, and the outcomes of subjects who are not yet enrolled are imputed to compute the probability of futility. We'll carry out 20 imputations and draw 2000 values from the posterior of each imputation.
+Next, we'll illustrate imputations for imputing outcomes at the interim looks. The outcomes of enrolled subjects who have not yet completed the study are imputed to compute the probability of expected success, and the outcomes of subjects who are not yet enrolled are imputed to compute the probability of futility. We'll carry out 20 imputations and draw 2000 values from the posterior of each imputation.
 
 ```{r opcimpute}
 value <- value %>%

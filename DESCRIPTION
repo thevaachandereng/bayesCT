@@ -36,7 +36,7 @@ Suggests:
     devtools,
     pkgdown, 
     rmarkdown, 
-    testthat (>= 3.1.7)
+    testthat (>= 3.1.8)
 VignetteBuilder: knitr
 Imports:
     bayesDP (>= 1.3.8),

@@ -57,22 +57,22 @@ If after reading through this vignette you have questions or problems using `bay
 
 An important aspect of clinical trials is the rate at which subjects are recruited into the trial. In `bayesCT`, subject recruitment is simulated one day at a time: the number of subjects enrolled on each day is drawn from a Poisson distribution, independently of the other days. Since the subject recruitment rate can vary over time, the Poisson rate can change at pre-specified times. That is, we are not restricted to a homogeneous Poisson process.
 
-The `enrollment()` function is used to simulate subject enrollment into the trial. It takes the Poisson rates (`param`), i.e. the expected number of subjects enrolled per day, the total sample size (`N_total`), and the knots (`time`) at which the rate changes. With rates $\lambda_1, \ldots, \lambda_K$ and knots $\tau_1 < \cdots < \tau_{K-1}$, day $d = 1, 2, \ldots$ uses the first rate $\lambda_k$ for which $d - 1 \leq \tau_k$, and the last rate $\lambda_K$ after the last knot. Days are added until `N_total` subjects have enrolled. The enrollment times are then shifted so that the first subject is enrolled at time zero. The times are whole days, and several subjects can be enrolled on the same day. Note that the knots are counted from the first day of the enrollment process, not from the enrollment of the first subject.
+The `enrollment()` function is used to simulate subject enrollment into the trial. It takes the Poisson rates (`param`), i.e. the expected number of subjects enrolled per day, the total sample size (`N_total`), and the knots (`time`) at which the rate changes. With rates $\lambda_1, \ldots, \lambda_K$ and knots $\tau_1 < \cdots < \tau_{K-1}$, day $d = 1, 2, \ldots$ uses the first rate $\lambda_k$ for which $d \leq \tau_k$, and the last rate $\lambda_K$ after the last knot. Days are added until `N_total` subjects have enrolled. The enrollment times are then shifted so that the first subject is enrolled at time zero. The times are whole days, and several subjects can be enrolled on the same day. Note that the knots are counted from the first day of the enrollment process, not from the enrollment of the first subject.
 
 To illustrate, suppose the enrollment rate is 0.3, 0.7, 0.9 and 1.2 subjects per day, with knots at 5, 10 and 15 days. Following the rule above, the rate used on day $d$ is
 
 \[
 \lambda_d = \left\{
 \begin{array}{ll}
-      0.3 & d = 1, \ldots, 6 \\
-      0.7 & d = 7, \ldots, 11 \\
-      0.9 & d = 12, \ldots, 16 \\
-      1.2 & d \geq 17 \\
+      0.3 & d = 1, \ldots, 5 \\
+      0.7 & d = 6, \ldots, 10 \\
+      0.9 & d = 11, \ldots, 15 \\
+      1.2 & d \geq 16 \\
 \end{array}
 \right.
 \]
 
-That is, each rate is used up to and including the day after its knot. Then, to simulate individual patient enrollment dates with a sample size (`N_total`) of 50, we use
+That is, each rate is used up to and including the day of its knot. Then, to simulate individual patient enrollment dates with a sample size (`N_total`) of 50, we use
 
 ```{r enrollment}
 enrollment(param   = c(0.3, 0.7, 0.9, 1.2),
@@ -181,10 +181,11 @@ With adaptive Bayesian trials, the trial can be stopped early for success or fut
 
 An interim look is carried out on the day the subject given in `interim_look` is enrolled. At each interim look, the following steps are carried out:
 
-1. The posterior distribution is computed from the data available at the look, together with the historical data, if any. The data available are the outcomes of the enrolled subjects who have completed follow-up, i.e. who were enrolled more than `study_period` days before the look and are not lost to follow-up.
+1. The posterior distribution is computed from the data available at the look, together with the historical data, if any. The data available are the outcomes of the enrolled subjects who have completed follow-up, i.e. who were enrolled more than `study_period` days before the look and are not lost to follow-up. If an arm has no such subjects (fewer than two for normal outcomes), the look is skipped with a warning.
 2. A sample of `no_of_impute` draws is taken from the `number_mcmc` posterior draws of the model parameters. For each draw:
-    - The outcomes of the enrolled subjects that have not been observed yet are imputed from the draw. These are the subjects still in follow-up and the subjects lost to follow-up. The posterior probability of the alternative is then computed for the enrolled subjects, and the imputation is counted as a success if it exceeds $\gamma$.
+    - The outcomes of the enrolled subjects that have not been observed yet are imputed from the draw. These are the subjects still in follow-up. The posterior probability of the alternative is then computed for the enrolled subjects, and the imputation is counted as a success if it exceeds $\gamma$.
     - In addition, the outcomes of the subjects not yet enrolled, up to the total sample size, are simulated from the same draw. The posterior probability of the alternative is computed for all subjects, and the imputation is counted as a success if it exceeds $\gamma$.
+    - Subjects lost to follow-up are left out of both, since the final analysis excludes them.
 3. Across the `no_of_impute` draws, the proportion of successes for the enrolled subjects estimates the predictive probability of success if enrollment stops now and the enrolled subjects complete follow-up. The proportion of successes for all subjects estimates the predictive probability of success if the trial continues to the total sample size.
 4. The trial stops for expected success if the first predictive probability exceeds `expected_success_prob`. Otherwise, the trial stops for futility if the second predictive probability is below `futility_prob`. Otherwise, the trial continues to the next look.
 
@@ -200,7 +201,7 @@ The probability of stopping early for expected success is the predictive probabi
 PP_n = Pr\left\{ Pr(H_A \mid y_n, y_0) > \gamma \mid y, y_0 \right\},
 \]
 
-where $y$ are the data observed at the look and $y_n$ are the outcomes of the $n$ enrolled subjects after follow-up, with the outcomes not observed yet imputed from the posterior. Letting $\Delta$ denote a pre-specified success criterion (`expected_success_prob`), if $PP_n$ exceeds $\Delta$, the trial will stop enrollment early for expected success, and the enrolled subjects are followed up for the final analysis. The default success probability is 0.90. If stopping early for success is not desired, the probability can be set to 1.
+where $y$ are the data observed at the look and $y_n$ are the outcomes of the $n$ enrolled subjects after follow-up, without the subjects lost to follow-up and with the outcomes not observed yet imputed from the posterior. Letting $\Delta$ denote a pre-specified success criterion (`expected_success_prob`), if $PP_n$ exceeds $\Delta$, the trial will stop enrollment early for expected success, and the enrolled subjects are followed up for the final analysis. The default success probability is 0.90. If stopping early for success is not desired, the probability can be set to 1.
 
 ## Futility
 
@@ -210,7 +211,7 @@ The probability used for stopping for futility is the predictive probability of 
 PP_N = Pr\left\{ Pr(H_A \mid y_N, y_0) > \gamma \mid y, y_0 \right\},
 \]
 
-where $y_N$ are the outcomes of all $N$ subjects, including the subjects not yet enrolled. Letting $\omega$ denote a pre-specified futility criterion (`futility_prob`), if $PP_N$ is below $\omega$, the trial will stop enrollment for futility. The default futility probability in `hypothesis()` is 0.05. If stopping early for futility is not desired, the probability can be set to 0.
+where $y_N$ are the outcomes of all $N$ subjects, including the subjects not yet enrolled and without the subjects lost to follow-up. Letting $\omega$ denote a pre-specified futility criterion (`futility_prob`), if $PP_N$ is below $\omega$, the trial will stop enrollment for futility. The default futility probability in `hypothesis()` is 0.05. If stopping early for futility is not desired, the probability can be set to 0.
 
 # Type 1 error and power
 

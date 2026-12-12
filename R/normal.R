@@ -26,7 +26,9 @@
 #'   change. Must be same length as lambda. See \code{\link{enrollment}} for
 #'   more details.
 #' @param interim_look vector. Sample size for each interim look. Note: the
-#'   maximum sample size should not be included.
+#'   maximum sample size should not be included. A look is skipped, with a
+#'   warning, if an arm has too few subjects with complete data to fit the model
+#'   (none for binomial and fewer than two for normal outcomes).
 #' @param EndofStudy scalar. Length of the study.
 #' @param block scalar. Block size for generating the randomization schedule.
 #' @param rand_ratio vector. Randomization allocation for the ratio of control
@@ -128,14 +130,15 @@
 #'     scalar. The final estimate of the difference in posterior estimate of
 #'     treatment and posterior estimate of the control group.}
 #'   \item{\code{stop_futility}}{
-#'     scalar. Did the trial stop for futility during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     scalar. Did the trial stop for futility at an interim look? 1 for yes
+#'     and 0 for no.}
 #'   \item{\code{stop_expected_success}}{
-#'     scalar. Did the trial stop for early success during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     scalar. Did the trial stop for expected success at an interim look? 1 for
+#'     yes and 0 for no.}
 #'   \item{\code{est_interim}}{
 #'     scalar. The interim estimate of the difference in posterior estimate of
-#'     treatment and posterior estimate of the control group.}
+#'     treatment and posterior estimate of the control group, or NA if all
+#'     interim looks are skipped.}
 #' }
 #'
 #' @importFrom stats rnorm lm sd
@@ -240,6 +243,10 @@ normalBACT <- function(
   stop_futility         <- 0
   stop_expected_success <- 0
 
+  # Assigning stage trial stopped and interim fit given all looks are skipped
+  stage_trial_stopped <- N_total
+  post                <- NULL
+
   if (length(analysis_at_enrollnumber) > 1) {
     for(i in 1:(length(analysis_at_enrollnumber) - 1)) {
 
@@ -247,8 +254,8 @@ normalBACT <- function(
       # Indicators for subject type:
       # - subject_enrolled:        subject has data present in the current look
       # - subject_impute_success:  subject has data present in the current look but has not
-      #                            reached end of study or subject is loss to follow-up;
-      #                            needs imputation
+      #                            reached end of study, needs imputation; or subject is
+      #                            loss to follow-up, left out of the predictions
       # - subject_impute_futility: subject has no data present in the current look;
       #                            needs imputation
       data_interim <- data_total %>%
@@ -264,6 +271,17 @@ normalBACT <- function(
       data <- data_interim %>%
         filter(subject_enrolled,
                !subject_impute_success)
+
+      # Skip the look if an arm does not have two subjects with complete data
+      N_arm <- sum(data$treatment == 1)
+      if (!is.null(mu_control)) {
+        N_arm <- c(N_arm, sum(data$treatment == 0))
+      }
+      if (any(N_arm < 2)) {
+        warning("The interim look at ", analysis_at_enrollnumber[i],
+                " subjects is skipped, as an arm has fewer than two subjects with complete data!")
+        next
+      }
 
       # MLE of data at interim analysis
       #MLE_int <- lm(Y ~ treatment, data = data)
@@ -344,8 +362,10 @@ normalBACT <- function(
           select(-Y_impute)
 
         # Create enrolled subject data frame for discount function analysis
+        # - Subset out patients loss to follow-up, as in the final analysis
         data <- data_success_impute %>%
-          filter(subject_enrolled)
+          filter(subject_enrolled,
+                 !loss_to_fu)
 
         # Assigning input for control arm given it is a single or double arm
         if (!is.null(mu_control)) {
@@ -432,7 +452,9 @@ normalBACT <- function(
           select(-Y_impute)
 
         # Create enrolled subject data frame for discount function analysis
-        data <- data_futility_impute
+        # - Subset out patients loss to follow-up, as in the final analysis
+        data <- data_futility_impute %>%
+          filter(!loss_to_fu)
 
         # assigning input for control arm given it is a single or double arm
         if (!is.null(mu_control)) {
@@ -524,7 +546,9 @@ normalBACT <- function(
     ##############################################################################
 
     # Estimation of the posterior of the difference
-    if (!is.null(mu_control)) {
+    if (is.null(post)) {
+      effect_int <- NA
+    } else if (!is.null(mu_control)) {
       if (alternative == "two-sided") {
         effect_int <- post$posterior_treatment$posterior_mu - post$posterior_control$posterior_mu
       } else if (alternative == "greater") {
@@ -750,10 +774,10 @@ historical_normal <- function(mu0_treatment     = NULL,
 #'   the dataset is assumed to be complete.
 #' @param N_max_treatment integer. Maximum allowable sample size for the
 #'   treatment arm (including the currently enrolled subjects). Default is NULL,
-#'   meaning we are already at the final analysis.
+#'   meaning the enrollment of the arm is complete.
 #' @param N_max_control integer. Maximum allowable sample size for the control
 #'   arm (including the currently enrolled subjects). Default is NULL, meaning
-#'   we are already at the final analysis.
+#'   the enrollment of the arm is complete.
 #'
 #' @details If the enrollment size is at the final sample size, i.e. the maximum
 #'   allowable sample size for the trial, then this function is not of practical
@@ -841,18 +865,22 @@ normal_analysis <- function(
     complete <- rep(1, length(outcome))
   }
 
-  # Final analysis or interim?
-  if (is.null(N_max_treatment) & is.null(N_max_control)) {
-    final_analysis <- TRUE
+  # If the maximum of an arm is NULL, the enrollment of the arm is complete
+  if (is.null(N_max_treatment)) {
     N_max_treatment <- sum(treatment == 1)
-    N_max_control   <- sum(treatment == 0)
-  } else if (length(complete) < (N_max_treatment + N_max_control)) {
-    final_analysis <- FALSE
-    # Number of subjects still to enroll
-    N_horizon <- N_max_treatment + N_max_control - length(complete)
-  } else if (length(complete) == (N_max_treatment + N_max_control)) {
-    final_analysis <- TRUE
-  } else if (length(complete) > (N_max_treatment + N_max_control)) {
+  }
+  if (is.null(N_max_control)) {
+    N_max_control <- sum(treatment == 0)
+  }
+
+  # Number of subjects still to enroll in each arm
+  N_horizon_treatment <- N_max_treatment - sum(treatment == 1)
+  N_horizon_control   <- N_max_control - sum(treatment == 0)
+  N_horizon           <- N_horizon_treatment + N_horizon_control
+
+  # Final analysis or interim?
+  final_analysis <- N_horizon == 0
+  if (N_horizon < 0 | (!final_analysis & min(N_horizon_treatment, N_horizon_control) < 0)) {
     stop("Number of enrolled subjects exceeds maximum defined in analysis plan!")
   }
   if (final_analysis) {
@@ -868,7 +896,7 @@ normal_analysis <- function(
   # = N_max_treatment + N_max_control - number of subjects currently enrolled
   if (!final_analysis) {
     data_horizon <- data.frame(
-      "treatment"        = c(rep(1, N_max_treatment), rep(0, N_max_control)),
+      "treatment"        = c(rep(1, N_horizon_treatment), rep(0, N_horizon_control)),
       "outcome"          = rep(NA, N_horizon),
       "complete"         = rep(0, N_horizon),
       "subject_enrolled" = rep(FALSE, N_horizon)
@@ -1119,7 +1147,7 @@ normal_analysis <- function(
   }
 
   # Test if futility success criteria is met
-  if (expected_success_test / N_impute < futility_prob) {
+  if (futility_test / N_impute < futility_prob) {
     stop_futility <- 1
   }
 

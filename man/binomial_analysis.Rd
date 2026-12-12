@@ -46,11 +46,11 @@ the dataset is assumed to be complete.}
 
 \item{N_max_treatment}{integer. Maximum allowable sample size for the
 treatment arm (including the currently enrolled subjects). Default is NULL,
-meaning we are already at the final analysis.}
+meaning the enrollment of the arm is complete.}
 
 \item{N_max_control}{integer. Maximum allowable sample size for the control
 arm (including the currently enrolled subjects). Default is NULL, meaning
-we are already at the final analysis.}
+the enrollment of the arm is complete.}
 
 \item{y0_treatment}{scalar. Number of events for the historical treatment
 arm.}
