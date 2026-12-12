@@ -111,7 +111,9 @@ binomialBACT <- function(
 
   # Checking h0 as the performance goal for single arm
   if (is.null(p_control)) {
-    stopifnot(h0 > 0 & h0 < 1)
+    if (h0 <= 0 | h0 >= 1) {
+      stop("For a one-arm binomial design, delta (h0) must be between 0 and 1!")
+    }
   }
 
   # Checking historical data for treatment group
@@ -788,7 +790,9 @@ binomial_analysis <- function(
 
   # Checking h0 as the performance goal for single arm
   if (sum(treatment == 0) == 0) {
-    stopifnot(h0 > 0 & h0 < 1)
+    if (h0 <= 0 | h0 >= 1) {
+      stop("For a one-arm binomial design, delta (h0) must be between 0 and 1!")
+    }
   }
 
   # Final analysis or interim?

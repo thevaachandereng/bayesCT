@@ -29,6 +29,12 @@
 
 ## Other changes
 
+* `analysis()` now stops with an error for an unknown `type` instead of
+  returning `NULL`, and `simulate()` stops with an error when the input has
+  neither `p_treatment` nor `mu_treatment`.
+* `normalBACT()` now checks `mu_control` and `sd_control`.
+* Error messages for one-arm binomial designs and for null boundaries outside
+  (0, 1) now name `delta`, the input set with `hypothesis()`.
 * Requires bayesDP 1.3.8 or later.
 * New vignette for linear regression models with `bayesDP::bdplm()`, and
   updated vignettes.

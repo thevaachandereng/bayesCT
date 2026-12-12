@@ -74,3 +74,10 @@ test_that("The single arm binomial_analysis tests against h0", {
   input7$alternative <- "less"
   expect_lt(do.call(binomial_analysis, input7)$post_prob_accept_alternative, 0.05)
 })
+
+context("")
+test_that("The single arm h0 errors name delta", {
+  input4$h0 <- 0
+  expect_error(do.call(binomialBACT, input4), "delta")
+  expect_error(do.call(binomial_analysis, input6), "delta")
+})

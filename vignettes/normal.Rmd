@@ -2,11 +2,11 @@
 title: "Continuous Outcomes"
 author: "Thevaa Chandereng, Donald Musgrove, Graeme L. Hickey"
 output:
-  github_document:
+  rmarkdown::html_vignette:
     toc: true
     fig_width: 10.08
     fig_height: 6
-  rmarkdown::html_vignette:
+  github_document:
     toc: true
     fig_width: 10.08
     fig_height: 6

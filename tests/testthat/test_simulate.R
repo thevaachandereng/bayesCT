@@ -93,3 +93,11 @@ test_that("Only binomial and normal outcomes are supported", {
                              EndofStudy = 30), no_of_sim = 1), "p_treatment")
   expect_error(analysis(list(), type = "survival"), "binomial")
 })
+
+
+context("")
+test_that("The null boundary errors name delta", {
+  expect_error(null_scenario(list(p_treatment = 0.3, h0 = 0)), "delta")
+  expect_error(null_scenario(list(p_treatment = 0.9, p_control = 0.95,
+                                  h0 = 0.1)), "delta")
+})

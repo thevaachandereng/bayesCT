@@ -13,7 +13,9 @@
 #'   boundary of the null hypothesis. For a single-arm trial, p_treatment
 #'   (binomial) or mu_treatment (normal) is set to h0. For a two-arm trial, the
 #'   treatment effect is set to h0, or -h0 for \code{alternative = "less"}:
-#'   p_treatment = p_control + h0 and mu_treatment = mu_control + h0.
+#'   p_treatment = p_control + h0 and mu_treatment = mu_control + h0, with -h0
+#'   in place of h0 for \code{alternative = "less"}. Trials that stop for
+#'   futility count as failures for both the power and the type I error.
 #'
 #' @return A list with results of the simulation (power and type I error) and
 #'   the input.
@@ -25,7 +27,8 @@
 #'     data frame. A data frame with the interim look and power at each look.}
 #'   \item{\code{type1_error}}{
 #'     scalar. The type I error or the proportion of times the trial rejects the null
-#'     when the parameters are simulated at the boundary of the null hypothesis.}
+#'     when the parameters are simulated at the boundary of the null hypothesis.
+#'     Trials that stop for futility are not counted as rejections.}
 #'   \item{\code{est_final}}{
 #'     vector. The final estimate of the difference in posterior estimate of
 #'     treatment and posterior estimate of the control group for all the
@@ -158,10 +161,14 @@ null_scenario <- function(input) {
     if (!is.null(input$p_control)) {
       input$p_treatment <- input$p_control + margin
     } else {
-      stopifnot(h0 > 0 & h0 < 1)
+      if (h0 <= 0 | h0 >= 1) {
+        stop("For a one-arm binomial design, delta (h0) must be between 0 and 1!")
+      }
       input$p_treatment <- h0
     }
-    stopifnot(input$p_treatment > 0 & input$p_treatment < 1)
+    if (input$p_treatment <= 0 | input$p_treatment >= 1) {
+      stop("The null boundary p_control + delta (p_control - delta for alternative = \"less\") must be between 0 and 1!")
+    }
   } else if (!is.null(input$mu_treatment)) {
     if (!is.null(input$mu_control)) {
       input$mu_treatment <- input$mu_control + margin

@@ -25,7 +25,8 @@ A list with results of the simulation (power and type I error) and
     data frame. A data frame with the interim look and power at each look.}
   \item{\code{type1_error}}{
     scalar. The type I error or the proportion of times the trial rejects the null
-    when the parameters are simulated at the boundary of the null hypothesis.}
+    when the parameters are simulated at the boundary of the null hypothesis.
+    Trials that stop for futility are not counted as rejections.}
   \item{\code{est_final}}{
     vector. The final estimate of the difference in posterior estimate of
     treatment and posterior estimate of the control group for all the
@@ -55,5 +56,7 @@ The type I error is simulated with the same design, h0 and
   boundary of the null hypothesis. For a single-arm trial, p_treatment
   (binomial) or mu_treatment (normal) is set to h0. For a two-arm trial, the
   treatment effect is set to h0, or -h0 for \code{alternative = "less"}:
-  p_treatment = p_control + h0 and mu_treatment = mu_control + h0.
+  p_treatment = p_control + h0 and mu_treatment = mu_control + h0, with -h0
+  in place of h0 for \code{alternative = "less"}. Trials that stop for
+  futility count as failures for both the power and the type I error.
 }
