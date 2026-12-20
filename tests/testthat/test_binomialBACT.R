@@ -161,3 +161,101 @@ test_that("The single arm binomial_analysis runs at an interim analysis", {
   expect_equal(out$N_max_control, 0)
   expect_equal(out$stop_expected_success, 1)
 })
+
+
+# Five treatment and four control subjects without a complete outcome, of whom
+# three and one are lost to follow-up
+input11 <- list(treatment       = c(rep(1, 25), rep(0, 15)),
+                outcome         = c(rep(c(1, 0), 10), rep(NA, 5), rep(c(1, 0, 0), 4)[1:11], rep(NA, 4)),
+                complete        = c(rep(1, 20), rep(0, 5), rep(1, 11), rep(0, 4)),
+                loss_to_fu      = c(rep(0, 22), rep(1, 3), rep(0, 14), 1),
+                N_max_treatment = 50,
+                N_max_control   = 60,
+                N_impute        = 2,
+                number_mcmc     = 1000)
+
+context("")
+test_that("The binomial_analysis predictions leave out subjects lost to follow-up", {
+  set.seed(900)
+  N_t <- N_c <- NULL
+  local_mocked_bindings(
+    bdpbinomial = function(...) {
+      N_t <<- c(N_t, list(...)$N_t)
+      N_c <<- c(N_c, list(...)$N_c)
+      bayesDP::bdpbinomial(...)
+    },
+    .package = "bayesCT")
+  out <- do.call(binomial_analysis, input11)
+  # Interim fit, then expected success and futility fits by imputation
+  expect_equal(N_t, c(20, 22, 47, 22, 47))
+  expect_equal(N_c, c(11, 14, 59, 14, 59))
+  expect_equal(out$N_complete, 31)
+  expect_equal(out$N_enrolled, 40)
+  # Subjects without a complete outcome are in follow-up by default
+  N_t <- N_c <- NULL
+  input11$loss_to_fu <- NULL
+  do.call(binomial_analysis, input11)
+  expect_equal(N_t, c(20, 25, 50, 25, 50))
+  expect_equal(N_c, c(11, 15, 60, 15, 60))
+})
+
+context("")
+test_that("The binomial_analysis takes the other subjects as complete", {
+  input11$complete <- NULL
+  input11$outcome  <- rep(c(1, 0), 20)
+  expect_equal(do.call(binomial_analysis, input11)$N_complete, 36)
+})
+
+context("")
+test_that("The binomial_analysis checks loss_to_fu", {
+  input11$loss_to_fu <- c(1, 0)
+  expect_error(do.call(binomial_analysis, input11), "same length")
+  input11$loss_to_fu <- rep(2, 40)
+  expect_error(do.call(binomial_analysis, input11), "0 and 1")
+  input11$loss_to_fu <- c(1, rep(0, 39))
+  expect_error(do.call(binomial_analysis, input11), "cannot have a complete outcome")
+})
+
+context("")
+test_that("The binomial_analysis takes loss_to_fu as a logical, matrix or factor", {
+  set.seed(1000)
+  N_t <- N_c <- NULL
+  local_mocked_bindings(
+    bdpbinomial = function(...) {
+      N_t <<- c(N_t, list(...)$N_t)
+      N_c <<- c(N_c, list(...)$N_c)
+      bayesDP::bdpbinomial(...)
+    },
+    .package = "bayesCT")
+  input11$N_max_treatment <- input11$N_max_control <- NULL
+  for (type in c(as.logical, as.matrix, factor)) {
+    N_t <- N_c <- NULL
+    input <- input11
+    input$loss_to_fu <- type(input11$loss_to_fu)
+    suppressMessages(do.call(binomial_analysis, input))
+    expect_equal(N_t, c(20, 22, 22, 22, 22))
+    expect_equal(N_c, c(11, 14, 14, 14, 14))
+  }
+})
+
+
+input12 <- list(treatment   = rep(c(1, 0), each = 40),
+                outcome     = c(rep(c(1, 0, 0, 0), 10), rep(NA, 40)),
+                complete    = rep(c(1, 0), each = 40),
+                loss_to_fu  = rep(c(0, 1), each = 40),
+                y0_control  = 10,
+                N0_control  = 40,
+                h0          = 0.25,
+                alternative = "less",
+                N_impute    = 5,
+                number_mcmc = 1000)
+
+context("")
+test_that("The binomial_analysis h0 is a margin if all controls are lost", {
+  set.seed(1100)
+  # The event rates are equal, so the margin of 0.25 is not met
+  out <- suppressMessages(do.call(binomial_analysis, input12))
+  expect_lt(out$post_prob_accept_alternative, 0.05)
+  expect_equal(out$stop_expected_success, 0)
+  expect_equal(out$stop_futility, 1)
+})

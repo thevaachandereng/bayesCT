@@ -143,3 +143,97 @@ test_that("The normal_analysis futility is based on the maximum sample size", {
   input_futility$outcome <- c(scale(1:25) - 0.8, scale(1:25))
   expect_equal(do.call(normal_analysis, input_futility)$stop_futility, 1)
 })
+
+
+# Five treatment and four control subjects without a complete outcome, of whom
+# three and one are lost to follow-up
+input_loss <- list(treatment       = c(rep(1, 25), rep(0, 15)),
+                   outcome         = c(10 + 2 * scale(1:20), rep(NA, 5), 9 + 2 * scale(1:11), rep(NA, 4)),
+                   complete        = c(rep(1, 20), rep(0, 5), rep(1, 11), rep(0, 4)),
+                   loss_to_fu      = c(rep(0, 22), rep(1, 3), rep(0, 14), 1),
+                   N_max_treatment = 50,
+                   N_max_control   = 60,
+                   N_impute        = 2,
+                   number_mcmc     = 1000)
+
+context("")
+test_that("The normal_analysis predictions leave out subjects lost to follow-up", {
+  set.seed(1100)
+  N_t <- N_c <- NULL
+  local_mocked_bindings(
+    bdpnormal = function(...) {
+      N_t <<- c(N_t, list(...)$N_t)
+      N_c <<- c(N_c, list(...)$N_c)
+      bayesDP::bdpnormal(...)
+    },
+    .package = "bayesCT")
+  out <- do.call(normal_analysis, input_loss)
+  # Interim fit, then expected success and futility fits by imputation
+  expect_equal(N_t, c(20, 22, 47, 22, 47))
+  expect_equal(N_c, c(11, 14, 59, 14, 59))
+  expect_equal(out$N_complete, 31)
+  expect_equal(out$N_enrolled, 40)
+  # Subjects without a complete outcome are in follow-up by default
+  N_t <- N_c <- NULL
+  input_loss$loss_to_fu <- NULL
+  do.call(normal_analysis, input_loss)
+  expect_equal(N_t, c(20, 25, 50, 25, 50))
+  expect_equal(N_c, c(11, 15, 60, 15, 60))
+})
+
+context("")
+test_that("The normal_analysis takes the other subjects as complete", {
+  input_loss$complete <- NULL
+  input_loss$outcome  <- c(10 + 2 * scale(1:25), 9 + 2 * scale(1:15))
+  expect_equal(do.call(normal_analysis, input_loss)$N_complete, 36)
+})
+
+context("")
+test_that("The normal_analysis checks loss_to_fu", {
+  input_loss$loss_to_fu <- c(1, 0)
+  expect_error(do.call(normal_analysis, input_loss), "same length")
+  input_loss$loss_to_fu <- rep(2, 40)
+  expect_error(do.call(normal_analysis, input_loss), "0 and 1")
+  input_loss$loss_to_fu <- c(1, rep(0, 39))
+  expect_error(do.call(normal_analysis, input_loss), "cannot have a complete outcome")
+})
+
+context("")
+test_that("The data normal loss to follow-up is used in the analysis", {
+  input <- data_normal(treatment  = input_loss$treatment,
+                       outcome    = input_loss$outcome,
+                       complete   = input_loss$complete,
+                       loss_to_fu = 1 - input_loss$complete)
+  expect_equal(input$loss_to_fu, 1 - input_loss$complete)
+  input$loss_to_fu[1] <- 1
+  expect_error(analysis(input, type = "normal"), "cannot have a complete outcome")
+  # The piped input is kept if loss_to_fu is not given
+  input <- hypothesis(delta = 0.1) %>%
+    data_normal(treatment = input_loss$treatment,
+                outcome   = input_loss$outcome,
+                complete  = input_loss$complete)
+  expect_equal(input$h0, 0.1)
+  expect_null(input$loss_to_fu)
+})
+
+context("")
+test_that("The normal_analysis takes loss_to_fu as a logical, matrix or factor", {
+  set.seed(1200)
+  N_t <- N_c <- NULL
+  local_mocked_bindings(
+    bdpnormal = function(...) {
+      N_t <<- c(N_t, list(...)$N_t)
+      N_c <<- c(N_c, list(...)$N_c)
+      bayesDP::bdpnormal(...)
+    },
+    .package = "bayesCT")
+  input_loss$N_max_treatment <- input_loss$N_max_control <- NULL
+  for (type in c(as.logical, as.matrix, factor)) {
+    N_t <- N_c <- NULL
+    input <- input_loss
+    input$loss_to_fu <- type(input_loss$loss_to_fu)
+    suppressMessages(do.call(normal_analysis, input))
+    expect_equal(N_t, c(20, 22, 22, 22, 22))
+    expect_equal(N_c, c(11, 14, 14, 14, 14))
+  }
+})

@@ -90,7 +90,7 @@ Unlike traditional R functions, the `bayesCT` package depends on pipe inputs wit
 
 Unlike binomial outcomes, there is no prior wrapper function for normal outcomes; the non-informative prior described above is always used.
 
-Apart from `analysis` and `simulate`, the piped input is stored in the last argument of each wrapper function. Therefore, every argument of these wrapper functions should be filled in by name, as in the examples below. If an argument is left out, the piped input is assigned to that argument and the inputs from the earlier steps of the pipe are lost.
+Apart from `analysis` and `simulate`, the piped input is stored in the `.data` argument of each wrapper function. Therefore, every argument before `.data` should be filled in by name, as in the examples below. If an argument is left out, the piped input is assigned to that argument and the inputs from the earlier steps of the pipe are lost.
 
 # Design of adaptive trials
 
@@ -289,19 +289,20 @@ str(value)
 
 # Analysis
 
-In this section, we will demonstrate how to run an adaptive Bayesian trial using `bayesCT`. A sample dataset is provided in the package. The dataset `normaldata` contains the results of 300 subjects from a two-arm trial with normal outcome. The `complete` column indicates whether the outcome was observed (1) or the subject was lost to follow-up (0).
+In this section, we will demonstrate how to run an adaptive Bayesian trial using `bayesCT`. A sample dataset is provided in the package. The dataset `normaldata` contains the results of 300 subjects from a two-arm trial with normal outcome. The `complete` column indicates whether the outcome was observed (1) or the subject was lost to follow-up (0). In this dataset, no subject is still in follow-up.
 
 ```{r data}
 data(normaldata)
 head(normaldata)
 ```
 
-The minimum input needed to run an adaptive Bayesian trial is the data itself. The `data_normal` input allows the input of the data. All three arguments of `data_normal` are required: the treatment group (0 for control, 1 for treatment), the outcome, and the `complete` indicator. If the outcome was observed for every subject, `complete` should be a vector of 1s, e.g., `complete = rep(1, length(outcome))`. A default analysis is carried out below.
+The minimum input needed to run an adaptive Bayesian trial is the data itself. The `data_normal` input allows the input of the data. The first three arguments of `data_normal` are required: the treatment group (0 for control, 1 for treatment), the outcome, and the `complete` indicator. If the outcome was observed for every subject, `complete` should be a vector of 1s, e.g., `complete = rep(1, length(outcome))`. The argument `loss_to_fu` separates the subjects lost to follow-up (1) from the subjects still in follow-up (0) among the subjects without an observed outcome. At an interim analysis, the outcomes of the subjects still in follow-up are imputed, while the subjects lost to follow-up are left out of the predictions. If `loss_to_fu` is not given, the outcomes of all subjects with `complete = 0` are imputed. A default analysis is carried out below.
 
 ```{r analysisdatainput}
-input <- data_normal(treatment = normaldata$treatment,
-                     outcome   = normaldata$outcome,
-                     complete  = normaldata$complete)
+input <- data_normal(treatment  = normaldata$treatment,
+                     outcome    = normaldata$outcome,
+                     complete   = normaldata$complete,
+                     loss_to_fu = 1 - normaldata$complete)
 
 out <- input %>%
   analysis(type = "normal")
@@ -313,12 +314,13 @@ We'll now illustrate using piping to carry out the complete analysis. First, we'
 H_0:\mu_{treatment} - \mu_{control} \geq 0 \quad H_A: \mu_{treatment} - \mu_{control} < 0
 \]
 
-The delta and alternative used to analyze the trial is 0 and `"less"` respectively. The probability of accepting the alternative is 0.95, the probability of stopping for futility is 0.05, and the probability of stopping for success is 0.90. We will carry out imputations on subjects lost to follow-up.
+The delta and alternative used to analyze the trial is 0 and `"less"` respectively. The probability of accepting the alternative is 0.95, the probability of stopping for futility is 0.05, and the probability of stopping for success is 0.90. The subjects lost to follow-up are left out of the predictions.
 
 ```{r analysisall}
-out <- data_normal(treatment = normaldata$treatment,
-                   outcome   = normaldata$outcome,
-                   complete  = normaldata$complete) %>%
+out <- data_normal(treatment  = normaldata$treatment,
+                   outcome    = normaldata$outcome,
+                   complete   = normaldata$complete,
+                   loss_to_fu = 1 - normaldata$complete) %>%
   hypothesis(delta                 = 0,
              futility_prob         = 0.05,
              prob_accept_ha        = 0.95,
@@ -343,9 +345,10 @@ As in the design of the OPC trial, `delta` is the performance goal itself. In th
 # Subjects in the treatment group only
 onearm <- normaldata[normaldata$treatment == 1, ]
 
-out <- data_normal(treatment = onearm$treatment,
-                   outcome   = onearm$outcome,
-                   complete  = onearm$complete) %>%
+out <- data_normal(treatment  = onearm$treatment,
+                   outcome    = onearm$outcome,
+                   complete   = onearm$complete,
+                   loss_to_fu = 1 - onearm$complete) %>%
   hypothesis(delta                 = 10.5,
              futility_prob         = 0.05,
              prob_accept_ha        = 0.95,

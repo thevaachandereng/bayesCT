@@ -28,7 +28,8 @@ binomial_analysis(
   alpha_max = 1,
   weibull_scale = 0.135,
   weibull_shape = 3,
-  method = "fixed"
+  method = "fixed",
+  loss_to_fu = NULL
 )
 }
 \arguments{
@@ -39,8 +40,9 @@ group and 0 for control group}
 or failure), 0 for no response.}
 
 \item{complete}{vector. Similar length as treatment and outcome variable, 1
-for complete outcome, 0 for loss to follow up. If complete is not provided,
-the dataset is assumed to be complete.}
+for complete outcome, 0 for an outcome not observed, as the subject is still
+in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
+to follow-up are assumed to be complete.}
 
 \item{p_treatment}{numeric. Not used; kept for backward compatibility.}
 
@@ -129,6 +131,12 @@ estimates alpha for each Monte Carlo iteration. See the
 \code{\link[bayesDP]{bdpnormal}} vignette \cr
 \code{vignette("bdpnormal-vignette", package="bayesDP")} for more
 details.}
+
+\item{loss_to_fu}{vector. Similar length as treatment and outcome variable, 1
+for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
+out of the predictions, as their outcome will not be observed. Default is
+NULL, meaning no subject is lost to follow-up and the outcomes of all
+subjects who are not complete are imputed.}
 }
 \value{
 A list of output for the Bayesian trial for binomial count:
@@ -166,11 +174,11 @@ A list of output for the Bayesian trial for binomial count:
     scalar. The final estimate of the difference in posterior estimate of
     treatment and posterior estimate of the control group.}
   \item{\code{stop_futility}}{
-    integer. Did the trial stop for futility during imputation of patient
-    who had loss to follow up? 1 for yes and 0 for no.}
+    integer. Did the trial stop for futility at the interim analysis? 1 for yes
+    and 0 for no.}
   \item{\code{stop_expected_success}}{
-    integer. Did the trial stop for early success during imputation of patient
-    who had loss to follow up? 1 for yes and 0 for no.}
+    integer. Did the trial stop for expected success at the interim analysis? 1
+    for yes and 0 for no.}
 }
 }
 \description{
@@ -184,4 +192,8 @@ If the enrollment size is at the final sample size, i.e. the maximum
   use since there is no opportunity to stop trial enrollment. In such a case,
   it is expected that the follow-up will be conducted per the study protocol
   and a final analysis made.
+
+  The predictions for \code{stop_futility} and \code{stop_expected_success}
+  assume that the subjects still in follow-up and the subjects not yet enrolled
+  will not be lost to follow-up.
 }

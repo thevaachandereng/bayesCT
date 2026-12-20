@@ -29,6 +29,8 @@
 * `binomial_analysis()` and `normal_analysis()` now enroll each arm up to
   `N_max_treatment` and `N_max_control` in an interim analysis. Previously they
   failed or used too many subjects. The maximum can be given for one arm only.
+* `binomial_analysis()` now uses `h0` as the margin of a two-arm trial if no
+  control subject has an outcome and historical control data are given.
 * `binomialBACT()` and `normalBACT()` no longer count subjects lost to follow-up
   in the predictive probabilities at an interim look, as the final analysis
   excludes them.
@@ -42,6 +44,11 @@
 
 ## Other changes
 
+* `binomial_analysis()`, `normal_analysis()`, `data_binomial()` and
+  `data_normal()` have a new argument `loss_to_fu` for the subjects lost to
+  follow-up, who are left out of the predictions at an interim analysis. If it
+  is not given, the outcomes of all subjects with `complete = 0` are imputed, as
+  before.
 * `analysis()` now stops with an error for an unknown `type` instead of
   returning `NULL`, and `simulate()` stops with an error when the input has
   neither `p_treatment` nor `mu_treatment`.

@@ -4,7 +4,7 @@
 \alias{data_binomial}
 \title{Data file for binomial analysis}
 \usage{
-data_binomial(treatment, outcome, complete, .data = NULL)
+data_binomial(treatment, outcome, complete, .data = NULL, loss_to_fu = NULL)
 }
 \arguments{
 \item{treatment}{vector. Treatment assignment for patients, 1 for treatment
@@ -14,15 +14,22 @@ group and 0 for control group}
 or failure), 0 for no response.}
 
 \item{complete}{vector. Similar length as treatment and outcome variable, 1
-for complete outcome, 0 for loss to follow up. If complete is not provided,
-the dataset is assumed to be complete.}
+for complete outcome, 0 for an outcome not observed, as the subject is still
+in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
+to follow-up are assumed to be complete.}
 
 \item{.data}{NULL. Stores the binomial data for analysis. Should not be
 edited by user.}
+
+\item{loss_to_fu}{vector. Similar length as treatment and outcome variable, 1
+for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
+out of the predictions, as their outcome will not be observed. Default is
+NULL, meaning no subject is lost to follow-up and the outcomes of all
+subjects who are not complete are imputed.}
 }
 \value{
-A list with treatment, outcome and loss to follow up vector with
-  binomial outcome.
+A list with treatment, outcome, complete and loss to follow-up vector
+  with binomial outcome.
 }
 \description{
 Wrapper function for data file in binomial analysis.

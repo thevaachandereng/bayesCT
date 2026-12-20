@@ -707,8 +707,9 @@ beta_prior <- function(a0 = 1, b0 = 1, .data = NULL) {
 #' @param outcome vector. Binomial outcome of the trial, 1 for response (success
 #'   or failure), 0 for no response.
 #' @param complete vector. Similar length as treatment and outcome variable, 1
-#'   for complete outcome, 0 for loss to follow up. If complete is not provided,
-#'   the dataset is assumed to be complete.
+#'   for complete outcome, 0 for an outcome not observed, as the subject is still
+#'   in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
+#'   to follow-up are assumed to be complete.
 #' @param p_treatment numeric. Not used; kept for backward compatibility.
 #' @param N_max_treatment integer. Maximum allowable sample size for the
 #'   treatment arm (including the currently enrolled subjects). Default is NULL,
@@ -721,6 +722,11 @@ beta_prior <- function(a0 = 1, b0 = 1, .data = NULL) {
 #'   the margin for the difference in proportions between the treatment and
 #'   control arms. Default is \code{h0 = 0}, which is valid only for two-arm
 #'   designs.
+#' @param loss_to_fu vector. Similar length as treatment and outcome variable, 1
+#'   for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
+#'   out of the predictions, as their outcome will not be observed. Default is
+#'   NULL, meaning no subject is lost to follow-up and the outcomes of all
+#'   subjects who are not complete are imputed.
 #' @inheritParams normalBACT
 #' @inheritParams binomialBACT
 #'
@@ -729,6 +735,10 @@ beta_prior <- function(a0 = 1, b0 = 1, .data = NULL) {
 #'   use since there is no opportunity to stop trial enrollment. In such a case,
 #'   it is expected that the follow-up will be conducted per the study protocol
 #'   and a final analysis made.
+#'
+#'   The predictions for \code{stop_futility} and \code{stop_expected_success}
+#'   assume that the subjects still in follow-up and the subjects not yet enrolled
+#'   will not be lost to follow-up.
 #'
 #' @importFrom stats rbinom glm
 #' @importFrom dplyr mutate filter group_by bind_rows select n summarize
@@ -769,11 +779,11 @@ beta_prior <- function(a0 = 1, b0 = 1, .data = NULL) {
 #'     scalar. The final estimate of the difference in posterior estimate of
 #'     treatment and posterior estimate of the control group.}
 #'   \item{\code{stop_futility}}{
-#'     integer. Did the trial stop for futility during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     integer. Did the trial stop for futility at the interim analysis? 1 for yes
+#'     and 0 for no.}
 #'   \item{\code{stop_expected_success}}{
-#'     integer. Did the trial stop for early success during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     integer. Did the trial stop for expected success at the interim analysis? 1
+#'     for yes and 0 for no.}
 #' }
 #'
 #' @export binomial_analysis
@@ -802,12 +812,25 @@ binomial_analysis <- function(
   alpha_max             = 1,
   weibull_scale         = 0.135,
   weibull_shape         = 3,
-  method                = "fixed"
+  method                = "fixed",
+  loss_to_fu            = NULL
 ) {
 
-  # If 'complete' is NULL, assume the data is complete
+  # If 'loss_to_fu' is NULL, assume no subject is lost to follow-up
+  if (is.null(loss_to_fu)) {
+    loss_to_fu <- rep(0, length(outcome))
+  }
+  if (length(loss_to_fu) != length(outcome) | !all(loss_to_fu %in% c(0, 1))) {
+    stop("'loss_to_fu' must be a vector of 0 and 1 with the same length as 'outcome'!")
+  }
+  loss_to_fu <- as.integer(loss_to_fu == 1)
+
+  # If 'complete' is NULL, assume the data of the other subjects is complete
   if (is.null(complete)) {
-    complete <- rep(1, length(outcome))
+    complete <- 1 - loss_to_fu
+  }
+  if (any(complete == 1 & loss_to_fu == 1)) {
+    stop("A subject lost to follow-up cannot have a complete outcome!")
   }
 
   # Checking h0 as the performance goal for single arm
@@ -841,7 +864,7 @@ binomial_analysis <- function(
   }
 
   # Reading the data
-  data_interim <- data.frame(cbind(treatment, outcome, complete))
+  data_interim <- data.frame(cbind(treatment, outcome, complete, loss_to_fu))
   data_interim$subject_enrolled <- TRUE
 
   # Add additional subjects who will be enrolled under current design:
@@ -851,6 +874,7 @@ binomial_analysis <- function(
       "treatment"        = c(rep(1, N_horizon_treatment), rep(0, N_horizon_control)),
       "outcome"          = rep(NA, N_horizon),
       "complete"         = rep(0, N_horizon),
+      "loss_to_fu"       = rep(0, N_horizon),
       "subject_enrolled" = rep(FALSE, N_horizon)
     )
     data_interim <- rbind(data_interim, data_horizon)
@@ -859,8 +883,8 @@ binomial_analysis <- function(
   # Indicators for subject type:
   # - subject_enrolled:        subject has data present in the current look
   # - subject_impute_success:  subject has data present in the current look but has not
-  #                            reached end of study or subject is loss to follow-up;
-  #                            needs imputation
+  #                            reached end of study, needs imputation; or subject is
+  #                            loss to follow-up, left out of the predictions
   # - subject_impute_futility: subject has no data present in the current look;
   #                            needs imputation
   data_interim <- data_interim %>%
@@ -936,8 +960,10 @@ binomial_analysis <- function(
       select(-outcome_impute)
 
     # Create enrolled subject data frame for discount function analysis
+    # - Subset out patients loss to follow-up, as in the final analysis
     data <- data_success_impute %>%
-      filter(subject_enrolled)
+      filter(subject_enrolled,
+             !loss_to_fu)
 
     # Assigning input for control arm given it is a single or double arm
     if (sum(data$treatment == 0) != 0) {
@@ -970,7 +996,7 @@ binomial_analysis <- function(
     # Estimation of the posterior effect for difference between test and
     # control. If expected success, add 1 to the counter.
 
-    if (sum(data$treatment == 0) != 0) {
+    if (sum(data_interim$treatment == 0) != 0) {
       if (alternative == "two-sided") {
         effect_imp <- post_imp$posterior_treatment$posterior - post_imp$posterior_control$posterior
         success <- max(c(mean(effect_imp > h0), mean(-effect_imp > h0)))
@@ -1020,7 +1046,9 @@ binomial_analysis <- function(
       select(-outcome_impute)
 
     # Create enrolled subject data frame for discount function analysis
-    data <- data_futility_impute
+    # - Subset out patients loss to follow-up, as in the final analysis
+    data <- data_futility_impute %>%
+      filter(!loss_to_fu)
 
     if (sum(data$treatment == 0) != 0) {
       y_c <- sum(data$outcome[data$treatment == 0])
@@ -1050,7 +1078,7 @@ binomial_analysis <- function(
                             method            = method)
 
     # Estimation of the posterior effect for difference between test and control
-    if (sum(data$treatment == 0) != 0) {
+    if (sum(data_interim$treatment == 0) != 0) {
       if (alternative == "two-sided") {
         effect_imp <- post_imp$posterior_treatment$posterior - post_imp$posterior_control$posterior
         success <- max(c(mean(effect_imp > h0), mean(-effect_imp > h0)))
@@ -1098,7 +1126,7 @@ binomial_analysis <- function(
            !subject_impute_success)
 
   # Posterior effect size: test vs. control or treatment itself
-  if (sum(data$treatment == 0) != 0) {
+  if (sum(data_interim$treatment == 0) != 0) {
     if (alternative == "two-sided") {
       effect <- post$posterior_treatment$posterior - post$posterior_control$posterior
       post_paa <- max(c(mean(effect > h0), mean(-effect > h0)))
@@ -1169,18 +1197,19 @@ if (getRversion() >= "2.15.1") utils::globalVariables(c("complete", "outcome",
 #' @param .data NULL. Stores the binomial data for analysis. Should not be
 #'   edited by user.
 #'
-#' @return A list with treatment, outcome and loss to follow up vector with
-#'   binomial outcome.
+#' @return A list with treatment, outcome, complete and loss to follow-up vector
+#'   with binomial outcome.
 #'
 #' @examples
 #' data_binomial(treatment = c(0, 1), outcome = c(1, 1), complete = c(1, 1))
 #'
 #' @export data_binomial
 
-data_binomial <- function(treatment, outcome, complete, .data = NULL) {
-  .data$treatment <- treatment
-  .data$outcome   <- outcome
-  .data$complete  <- complete
+data_binomial <- function(treatment, outcome, complete, .data = NULL, loss_to_fu = NULL) {
+  .data$treatment  <- treatment
+  .data$outcome    <- outcome
+  .data$complete   <- complete
+  .data$loss_to_fu <- loss_to_fu
   .data
 }
 
