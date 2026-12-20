@@ -29,8 +29,21 @@
 * `binomial_analysis()` and `normal_analysis()` now enroll each arm up to
   `N_max_treatment` and `N_max_control` in an interim analysis. Previously they
   failed or used too many subjects. The maximum can be given for one arm only.
-* `binomial_analysis()` now uses `h0` as the margin of a two-arm trial if no
-  control subject has an outcome and historical control data are given.
+* `binomialBACT()` and `binomial_analysis()` compared `delta` with the
+  difference from the historical controls, instead of the proportion of events,
+  if historical control data were given for a one-arm trial. The historical
+  control data are now left out of a one-arm trial, with a warning, also in
+  `normalBACT()` and `normal_analysis()`.
+* `binomial_analysis()` and `normal_analysis()` now stop with an error if
+  `treatment` or `complete` is not a vector of 0 and 1 with the length of
+  `outcome`. Previously a shorter vector was repeated to fit.
+* `binomial_analysis()` and `normal_analysis()` now read a factor with levels 0
+  and 1 by its values. Previously it was read by its codes: only the control arm
+  was analyzed, as a one-arm trial, if `treatment` was a factor, and all subjects
+  were taken as complete if `complete` was a factor.
+* `binomial_analysis()` and `normal_analysis()` now stop with a clear error if
+  an arm has too few subjects with complete data (none for binomial and fewer
+  than two for normal outcomes), even if historical data are given for the arm.
 * `binomialBACT()` and `normalBACT()` no longer count subjects lost to follow-up
   in the predictive probabilities at an interim look, as the final analysis
   excludes them.
@@ -41,6 +54,8 @@
 * The error message of `randomization()` for an invalid block size is corrected.
 * The documentation now gives `alternative = "two-sided"`, the value the
   functions accept.
+* The documentation now describes `N_treatment` and `N_control` as the number
+  of subjects with a complete outcome, not the number enrolled.
 
 ## Other changes
 

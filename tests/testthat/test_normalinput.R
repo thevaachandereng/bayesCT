@@ -237,3 +237,104 @@ test_that("The normal_analysis takes loss_to_fu as a logical, matrix or factor",
     expect_equal(N_c, c(11, 14, 14, 14, 14))
   }
 })
+
+context("")
+test_that("The normal_analysis stops if an arm has fewer than two subjects with complete data", {
+  input_loss$loss_to_fu <- NULL
+  # One control subject with a complete outcome
+  input_loss$complete <- c(rep(1, 20), rep(0, 5), 1, rep(0, 14))
+  expect_error(do.call(normal_analysis, input_loss), "fewer than two subjects with complete data")
+  # Historical control data do not replace the outcomes of the control arm
+  input_loss$complete    <- c(rep(1, 20), rep(0, 20))
+  input_loss$mu0_control <- 9
+  input_loss$sd0_control <- 2
+  input_loss$N0_control  <- 40
+  expect_error(do.call(normal_analysis, input_loss), "fewer than two subjects with complete data")
+  # Treatment arm
+  input_loss$complete <- c(1, rep(0, 24), rep(1, 11), rep(0, 4))
+  expect_error(do.call(normal_analysis, input_loss), "fewer than two subjects with complete data")
+  # Single arm
+  input_single$N_max_treatment <- 150
+  input_single$complete        <- c(1, rep(0, 99))
+  expect_error(do.call(normal_analysis, input_single), "fewer than two subjects with complete data")
+  # No control subject is enrolled in a two-arm trial
+  input_single$complete      <- NULL
+  input_single$N_max_control <- 60
+  expect_error(do.call(normal_analysis, input_single), "fewer than two subjects with complete data")
+  # Also if the total sample size is reached
+  input_single$N_max_treatment <- 40
+  expect_error(suppressMessages(do.call(normal_analysis, input_single)),
+               "fewer than two subjects with complete data")
+})
+
+context("")
+test_that("The normal_analysis checks treatment and complete", {
+  input <- input_loss
+  input$complete <- c(1, 0, 1)
+  expect_error(do.call(normal_analysis, input), "'complete' must be")
+  input$complete <- c(2, input_loss$complete[-1])
+  expect_error(do.call(normal_analysis, input), "'complete' must be")
+  input <- input_loss
+  input$treatment <- c(1, 0)
+  expect_error(do.call(normal_analysis, input), "'treatment' must be")
+  input$treatment <- c(2, input_loss$treatment[-1])
+  expect_error(do.call(normal_analysis, input), "'treatment' must be")
+})
+
+context("")
+test_that("The normal_analysis takes treatment and complete as a logical, matrix or factor", {
+  set.seed(1250)
+  out <- do.call(normal_analysis, input_loss)
+  for (type in c(as.logical, as.matrix, factor)) {
+    input <- input_loss
+    input$treatment <- type(input_loss$treatment)
+    input$complete  <- type(input_loss$complete)
+    set.seed(1250)
+    expect_equal(do.call(normal_analysis, input), out)
+  }
+})
+
+context("")
+test_that("The single-arm normal_analysis does not use historical control data", {
+  N0_c <- NULL
+  local_mocked_bindings(
+    bdpnormal = function(...) {
+      N0_c <<- c(N0_c, list(...)$N0_c)
+      bayesDP::bdpnormal(...)
+    },
+    .package = "bayesCT")
+  input_single$N_max_treatment <- 150
+  set.seed(1300)
+  out <- do.call(normal_analysis, input_single)
+  input_single$mu0_control <- 9
+  input_single$sd0_control <- 2
+  input_single$N0_control  <- 40
+  set.seed(1300)
+  expect_warning(out_historical <- do.call(normal_analysis, input_single),
+                 "not used in a one-arm design")
+  expect_equal(out_historical, out)
+  expect_null(N0_c)
+})
+
+context("")
+test_that("The normal_analysis historical data are used in each posterior", {
+  set.seed(1400)
+  N0_t <- N0_c <- NULL
+  local_mocked_bindings(
+    bdpnormal = function(...) {
+      N0_t <<- c(N0_t, list(...)$N0_t)
+      N0_c <<- c(N0_c, list(...)$N0_c)
+      bayesDP::bdpnormal(...)
+    },
+    .package = "bayesCT")
+  input_interim$mu0_treatment <- 10
+  input_interim$sd0_treatment <- 2
+  input_interim$N0_treatment  <- 30
+  input_interim$mu0_control   <- 9
+  input_interim$sd0_control   <- 2
+  input_interim$N0_control    <- 40
+  # Interim fit, then expected success and futility fits by imputation
+  expect_warning(do.call(normal_analysis, input_interim), NA)
+  expect_equal(N0_t, rep(30, 5))
+  expect_equal(N0_c, rep(40, 5))
+})

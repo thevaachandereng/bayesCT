@@ -239,23 +239,133 @@ test_that("The binomial_analysis takes loss_to_fu as a logical, matrix or factor
 })
 
 
-input12 <- list(treatment   = rep(c(1, 0), each = 40),
-                outcome     = c(rep(c(1, 0, 0, 0), 10), rep(NA, 40)),
-                complete    = rep(c(1, 0), each = 40),
-                loss_to_fu  = rep(c(0, 1), each = 40),
-                y0_control  = 10,
-                N0_control  = 40,
-                h0          = 0.25,
-                alternative = "less",
-                N_impute    = 5,
-                number_mcmc = 1000)
+input12 <- list(treatment       = rep(c(1, 0), each = 40),
+                outcome         = c(rep(c(1, 0, 0, 0), 10), rep(NA, 40)),
+                complete        = rep(c(1, 0), each = 40),
+                N_max_treatment = 60,
+                N_max_control   = 60,
+                y0_control      = 10,
+                N0_control      = 40,
+                N_impute        = 5,
+                number_mcmc     = 1000)
 
 context("")
-test_that("The binomial_analysis h0 is a margin if all controls are lost", {
+test_that("The binomial_analysis stops if an arm has no subjects with complete data", {
+  # Historical control data do not replace the outcomes of the control arm
+  expect_error(do.call(binomial_analysis, input12), "no subjects with complete data")
+  input12$y0_control <- input12$N0_control <- NULL
+  expect_error(do.call(binomial_analysis, input12), "no subjects with complete data")
+  # Treatment arm
+  input12$treatment <- rep(c(0, 1), each = 40)
+  expect_error(do.call(binomial_analysis, input12), "no subjects with complete data")
+  # Single arm
+  input12$treatment       <- rep(1, 80)
+  input12$complete        <- rep(0, 80)
+  input12$N_max_treatment <- 100
+  input12$N_max_control   <- NULL
+  input12$h0              <- 0.3
+  expect_error(do.call(binomial_analysis, input12), "no subjects with complete data")
+  # No control subject is enrolled in a two-arm trial
+  input10$treatment     <- rep(1, 40)
+  input10$N_max_control <- 60
+  expect_error(do.call(binomial_analysis, input10), "no subjects with complete data")
+  # Also if the total sample size is reached
+  input10$N_max_treatment <- 30
+  input10$N_max_control   <- 10
+  input10$h0              <- 0.3
+  expect_error(suppressMessages(do.call(binomial_analysis, input10)), "no subjects with complete data")
+})
+
+context("")
+test_that("The binomial_analysis checks treatment and complete", {
+  input <- input11
+  input$complete <- c(1, 0, 1)
+  expect_error(do.call(binomial_analysis, input), "'complete' must be")
+  input$complete <- c(2, input11$complete[-1])
+  expect_error(do.call(binomial_analysis, input), "'complete' must be")
+  input <- input11
+  input$treatment <- c(1, 0)
+  expect_error(do.call(binomial_analysis, input), "'treatment' must be")
+  input$treatment <- c(2, input11$treatment[-1])
+  expect_error(do.call(binomial_analysis, input), "'treatment' must be")
+})
+
+context("")
+test_that("The binomial_analysis takes treatment and complete as a logical, matrix or factor", {
+  set.seed(1050)
+  out <- do.call(binomial_analysis, input11)
+  for (type in c(as.logical, as.matrix, factor)) {
+    input <- input11
+    input$treatment <- type(input11$treatment)
+    input$complete  <- type(input11$complete)
+    set.seed(1050)
+    expect_equal(do.call(binomial_analysis, input), out)
+  }
+})
+
+context("")
+test_that("The single arm binomial bayesCT does not use historical control data", {
   set.seed(1100)
-  # The event rates are equal, so the margin of 0.25 is not met
-  out <- suppressMessages(do.call(binomial_analysis, input12))
-  expect_lt(out$post_prob_accept_alternative, 0.05)
-  expect_equal(out$stop_expected_success, 0)
-  expect_equal(out$stop_futility, 1)
+  out <- do.call(binomialBACT, input5)
+  input5$y0_control <- 10
+  input5$N0_control <- 40
+  set.seed(1100)
+  expect_warning(out_historical <- do.call(binomialBACT, input5),
+                 "not used in a one-arm design")
+  expect_equal(out_historical, out)
+  # The data are not checked either, as they are not used
+  input5$y0_control <- 0
+  expect_warning(do.call(binomialBACT, input5), "not used in a one-arm design")
+})
+
+context("")
+test_that("The single arm binomial_analysis does not use historical control data", {
+  input7$N_max_treatment <- 100
+  set.seed(1200)
+  out <- do.call(binomial_analysis, input7)
+  input7$y0_control <- 10
+  input7$N0_control <- 40
+  set.seed(1200)
+  expect_warning(out_historical <- do.call(binomial_analysis, input7),
+                 "not used in a one-arm design")
+  expect_equal(out_historical, out)
+})
+
+
+input13 <- list(p_treatment = 0.5, p_control = 0.3, N_total = 60, lambda = 3,
+                interim_look = 40, EndofStudy = 5, y0_treatment = 15,
+                N0_treatment = 30, y0_control = 12, N0_control = 40,
+                N_impute = 2, number_mcmc = 1000)
+
+context("")
+test_that("The binomial historical data are used in each posterior", {
+  set.seed(1300)
+  N0_t <- N0_c <- NULL
+  local_mocked_bindings(
+    bdpbinomial = function(...) {
+      N0_t <<- c(N0_t, list(...)$N0_t)
+      N0_c <<- c(N0_c, list(...)$N0_c)
+      bayesDP::bdpbinomial(...)
+    },
+    .package = "bayesCT")
+  # Interim fit, expected success and futility fits by imputation, final fit
+  expect_warning(do.call(binomialBACT, input13), NA)
+  expect_equal(N0_t, rep(30, 6))
+  expect_equal(N0_c, rep(40, 6))
+  # Single arm, with historical data for the treatment arm only
+  N0_t <- N0_c <- NULL
+  input13$p_control <- input13$y0_control <- input13$N0_control <- NULL
+  input13$h0 <- 0.3
+  expect_warning(do.call(binomialBACT, input13), NA)
+  expect_equal(N0_t, rep(30, 6))
+  expect_null(N0_c)
+  # Analysis of a two-arm trial
+  N0_t <- N0_c <- NULL
+  input10$y0_treatment <- 15
+  input10$N0_treatment <- 30
+  input10$y0_control   <- 12
+  input10$N0_control   <- 40
+  expect_warning(do.call(binomial_analysis, input10), NA)
+  expect_equal(N0_t, rep(30, 5))
+  expect_equal(N0_c, rep(40, 5))
 })

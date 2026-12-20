@@ -135,3 +135,40 @@ test_that("The normalBACT skips looks without two complete subjects in each arm"
   expect_equal(length(skipped), 2)
   expect_equal(out$N_enrolled, 100)
 })
+
+context("")
+test_that("The single arm normalBACT does not use historical control data", {
+  set.seed(1000)
+  out <- do.call(normalBACT, input6)
+  input6$mu0_control <- 9
+  input6$sd0_control <- 1
+  input6$N0_control  <- 40
+  set.seed(1000)
+  expect_warning(out_historical <- do.call(normalBACT, input6),
+                 "not used in a one-arm design")
+  expect_equal(out_historical, out)
+})
+
+
+input8 <- list(mu_treatment = 10.5, sd_treatment = 1, mu_control = 10,
+               sd_control = 1, N_total = 60, lambda = 3, interim_look = 40,
+               EndofStudy = 5, mu0_treatment = 10.5, sd0_treatment = 1,
+               N0_treatment = 30, mu0_control = 10, sd0_control = 1,
+               N0_control = 40, N_impute = 2, number_mcmc = 1000)
+
+context("")
+test_that("The normalBACT historical data are used in each posterior", {
+  set.seed(1100)
+  N0_t <- N0_c <- NULL
+  local_mocked_bindings(
+    bdpnormal = function(...) {
+      N0_t <<- c(N0_t, list(...)$N0_t)
+      N0_c <<- c(N0_c, list(...)$N0_c)
+      bayesDP::bdpnormal(...)
+    },
+    .package = "bayesCT")
+  # Interim fit, expected success and futility fits by imputation, final fit
+  expect_warning(do.call(normalBACT, input8), NA)
+  expect_equal(N0_t, rep(30, 6))
+  expect_equal(N0_c, rep(40, 6))
+})

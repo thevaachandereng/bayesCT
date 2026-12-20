@@ -101,3 +101,32 @@ test_that("The null boundary errors name delta", {
   expect_error(null_scenario(list(p_treatment = 0.9, p_control = 0.95,
                                   h0 = 0.1)), "delta")
 })
+
+
+context("")
+test_that("The single-arm simulation gives one warning for historical control data", {
+  set.seed(300)
+  out <- simulate(input5, no_of_sim = 3)
+  input5$y0_control <- 10
+  input5$N0_control <- 40
+  set.seed(300)
+  one_arm <- capture_warnings(out_historical <- simulate(input5, no_of_sim = 3))
+  expect_equal(length(one_arm), 1)
+  expect_match(one_arm, "not used in a one-arm design")
+  expect_equal(out_historical, out)
+  # Normal outcome
+  set.seed(400)
+  out <- simulate(input6, no_of_sim = 3)
+  input6$mu0_control <- 9
+  input6$sd0_control <- 2
+  input6$N0_control  <- 40
+  set.seed(400)
+  one_arm <- capture_warnings(out_historical <- simulate(input6, no_of_sim = 3))
+  expect_equal(length(one_arm), 1)
+  expect_equal(out_historical, out)
+  # Two arms
+  input1$y0_control <- 10
+  input1$N0_control <- 40
+  expect_warning(out <- simulate(input1, no_of_sim = 2), NA)
+  expect_equal(out$input$N0_control, 40)
+})

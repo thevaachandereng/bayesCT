@@ -62,7 +62,7 @@ treatment group.}
 group.}
 
 \item{N0_control}{scalar. Number of observations of the historical control
-group.}
+group. The historical control data are not used in a one-arm design.}
 
 \item{N_total}{scalar. Total sample size.}
 
@@ -178,11 +178,11 @@ A list of output for a single trial simulation:
   \item{\code{interim_look}}{
     vector. The sample size for each interim look.}
   \item{\code{N_treatment}}{
-    scalar. The number of patients enrolled in the experimental group for
-    each simulation.}
+    scalar. The number of patients in the experimental group who completed
+    the trial and had no loss to follow-up.}
   \item{\code{N_control}}{
-    scalar. The number of patients enrolled in the control group for
-    each simulation.}
+    scalar. The number of patients in the control group who completed the
+    trial and had no loss to follow-up.}
   \item{\code{N_enrolled}}{
     vector. The number of patients enrolled in the trial (sum of control
     and experimental group for each simulation).}

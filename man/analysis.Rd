@@ -41,11 +41,11 @@ A list with results of the analysis of Bayesian trial.
   \item{\code{alternative}}{
     character. The input parameter of alternative hypothesis.}
   \item{\code{N_treatment}}{
-    scalar. The number of patients enrolled in the experimental group for
-    each simulation.}
+    scalar. The number of patients in the experimental group with a complete
+    outcome.}
   \item{\code{N_control}}{
-    scalar. The number of patients enrolled in the control group for
-    each simulation.}
+    scalar. The number of patients in the control group with a complete
+    outcome.}
   \item{\code{N_enrolled}}{
     vector. The number of patients enrolled in the trial (sum of control
     and experimental group for each simulation.)}

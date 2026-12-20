@@ -64,6 +64,18 @@ simulate <- function(input, no_of_sim = 10000, .data = NULL) {
     stop("input must contain p_treatment (binomial) or mu_treatment (normal)!")
   }
 
+  # Historical data for control group are not used in a one-arm design
+  # - one warning here instead of one for each simulated trial
+  if (is.null(input$p_control) & is.null(input$mu_control) &
+      (!is.null(input$y0_control) | !is.null(input$mu0_control) |
+         !is.null(input$sd0_control) | !is.null(input$N0_control))) {
+    warning("The historical control data are not used in a one-arm design!")
+    input$y0_control  <- NULL
+    input$mu0_control <- NULL
+    input$sd0_control <- NULL
+    input$N0_control  <- NULL
+  }
+
   # Type I error scenario: truth at the boundary of the null hypothesis
   input_t1 <- null_scenario(input)
 

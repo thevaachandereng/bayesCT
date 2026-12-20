@@ -13,7 +13,7 @@ group and 0 for control group}
 \item{outcome}{vector. Binomial outcome of the trial, 1 for response (success
 or failure), 0 for no response.}
 
-\item{complete}{vector. Similar length as treatment and outcome variable, 1
+\item{complete}{vector. Same length as treatment and outcome variable, 1
 for complete outcome, 0 for an outcome not observed, as the subject is still
 in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
 to follow-up are assumed to be complete.}
@@ -21,7 +21,7 @@ to follow-up are assumed to be complete.}
 \item{.data}{NULL. Stores the binomial data for analysis. Should not be
 edited by user.}
 
-\item{loss_to_fu}{vector. Similar length as treatment and outcome variable, 1
+\item{loss_to_fu}{vector. Same length as treatment and outcome variable, 1
 for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
 out of the predictions, as their outcome will not be observed. Default is
 NULL, meaning no subject is lost to follow-up and the outcomes of all

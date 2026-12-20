@@ -38,7 +38,7 @@ the discount weight. Default value is \code{"identity"}. See
 \item{y0_control}{scalar. Number of events for the historical control arm.}
 
 \item{N0_control}{scalar. Number of observations of the historical control
-group.}
+group. The historical control data are not used in a one-arm design.}
 
 \item{alpha_max}{scalar. Maximum weight the discount function can apply.
 Default is 1. For a two-arm trial, users may specify a vector of two values

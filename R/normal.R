@@ -18,7 +18,7 @@
 #' @param sd0_control scalar. Standard deviation of the historical control
 #'   group.
 #' @param N0_control scalar. Number of observations of the historical control
-#'   group.
+#'   group. The historical control data are not used in a one-arm design.
 #' @param N_total scalar. Total sample size.
 #' @param lambda vector. Enrollment rates across simulated enrollment times. See
 #'   \code{\link{enrollment}} for more details.
@@ -112,11 +112,11 @@
 #'   \item{\code{interim_look}}{
 #'     vector. The sample size for each interim look.}
 #'   \item{\code{N_treatment}}{
-#'     scalar. The number of patients enrolled in the experimental group for
-#'     each simulation.}
+#'     scalar. The number of patients in the experimental group who completed
+#'     the trial and had no loss to follow-up.}
 #'   \item{\code{N_control}}{
-#'     scalar. The number of patients enrolled in the control group for
-#'     each simulation.}
+#'     scalar. The number of patients in the control group who completed the
+#'     trial and had no loss to follow-up.}
 #'   \item{\code{N_enrolled}}{
 #'     vector. The number of patients enrolled in the trial (sum of control
 #'     and experimental group for each simulation).}
@@ -191,6 +191,15 @@ normalBACT <- function(
             (expected_success_prob > 0.70 & expected_success_prob <= 1),
             (prob_ha > 0.70 & prob_ha < 1),
             N_impute > 0)
+
+  # Historical data for control group are not used in a one-arm design
+  if (is.null(mu_control) &
+      (!is.null(mu0_control) | !is.null(sd0_control) | !is.null(N0_control))) {
+    warning("The historical control data are not used in a one-arm design!")
+    mu0_control <- NULL
+    sd0_control <- NULL
+    N0_control  <- NULL
+  }
 
   # Checking if alternative is right
   if (alternative != "two-sided" & alternative != "greater" & alternative != "less") {
@@ -769,7 +778,7 @@ historical_normal <- function(mu0_treatment     = NULL,
 #' @param treatment vector. Treatment assignment for patients, 1 for treatment
 #'   group and 0 for control group.
 #' @param outcome vector. Normal outcome of the trial.
-#' @param complete vector. Similar length as treatment and outcome variable, 1
+#' @param complete vector. Same length as treatment and outcome variable, 1
 #'   for complete outcome, 0 for an outcome not observed, as the subject is still
 #'   in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
 #'   to follow-up are assumed to be complete.
@@ -779,7 +788,7 @@ historical_normal <- function(mu0_treatment     = NULL,
 #' @param N_max_control integer. Maximum allowable sample size for the control
 #'   arm (including the currently enrolled subjects). Default is NULL, meaning
 #'   the enrollment of the arm is complete.
-#' @param loss_to_fu vector. Similar length as treatment and outcome variable, 1
+#' @param loss_to_fu vector. Same length as treatment and outcome variable, 1
 #'   for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
 #'   out of the predictions, as their outcome will not be observed. Default is
 #'   NULL, meaning no subject is lost to follow-up and the outcomes of all
@@ -794,6 +803,9 @@ historical_normal <- function(mu0_treatment     = NULL,
 #'   The predictions for \code{stop_futility} and \code{stop_expected_success}
 #'   assume that the subjects still in follow-up and the subjects not yet enrolled
 #'   will not be lost to follow-up.
+#'
+#'   The function stops with an error if an arm has fewer than two subjects with
+#'   complete data, even if historical data are given for the arm.
 #'
 #' @importFrom stats rnorm lm
 #' @importFrom dplyr mutate filter group_by bind_rows select n summarize
@@ -810,11 +822,11 @@ historical_normal <- function(mu0_treatment     = NULL,
 #'   \item{\code{alternative}}{
 #'     character. The input parameter of alternative hypothesis.}
 #'   \item{\code{N_treatment}}{
-#'     scalar. The number of patients enrolled in the experimental group for
-#'     each simulation.}
+#'     scalar. The number of patients in the experimental group with a complete
+#'     outcome.}
 #'   \item{\code{N_control}}{
-#'     scalar. The number of patients enrolled in the control group for
-#'     each simulation.}
+#'     scalar. The number of patients in the control group with a complete
+#'     outcome.}
 #'   \item{\code{N_enrolled}}{
 #'     vector. The number of patients enrolled in the trial (sum of control
 #'     and experimental group for each simulation).}
@@ -871,6 +883,12 @@ normal_analysis <- function(
   loss_to_fu            = NULL
 ) {
 
+  # Checking treatment
+  if (length(treatment) != length(outcome) | !all(treatment %in% c(0, 1))) {
+    stop("'treatment' must be a vector of 0 and 1 with the same length as 'outcome'!")
+  }
+  treatment <- as.integer(treatment == 1)
+
   # If 'loss_to_fu' is NULL, assume no subject is lost to follow-up
   if (is.null(loss_to_fu)) {
     loss_to_fu <- rep(0, length(outcome))
@@ -884,6 +902,10 @@ normal_analysis <- function(
   if (is.null(complete)) {
     complete <- 1 - loss_to_fu
   }
+  if (length(complete) != length(outcome) | !all(complete %in% c(0, 1))) {
+    stop("'complete' must be a vector of 0 and 1 with the same length as 'outcome'!")
+  }
+  complete <- as.integer(complete == 1)
   if (any(complete == 1 & loss_to_fu == 1)) {
     stop("A subject lost to follow-up cannot have a complete outcome!")
   }
@@ -894,6 +916,18 @@ normal_analysis <- function(
   }
   if (is.null(N_max_control)) {
     N_max_control <- sum(treatment == 0)
+  }
+
+  # Single arm, if no control subject is enrolled or still to enroll
+  single_arm <- sum(treatment == 0) == 0 & N_max_control == 0
+
+  # Historical data for control group are not used in a one-arm design
+  if (single_arm &
+      (!is.null(mu0_control) | !is.null(sd0_control) | !is.null(N0_control))) {
+    warning("The historical control data are not used in a one-arm design!")
+    mu0_control <- NULL
+    sd0_control <- NULL
+    N0_control  <- NULL
   }
 
   # Number of subjects still to enroll in each arm
@@ -941,6 +975,15 @@ normal_analysis <- function(
   data <- data_interim %>%
     filter(subject_enrolled,
            !subject_impute_success)
+
+  # Stop if an arm does not have two subjects with complete data
+  N_arm <- sum(data$treatment == 1)
+  if (!single_arm) {
+    N_arm <- c(N_arm, sum(data$treatment == 0))
+  }
+  if (any(N_arm < 2)) {
+    stop("An arm has fewer than two subjects with complete data!")
+  }
 
   summary <- data %>%
     group_by(treatment) %>%
@@ -1256,13 +1299,13 @@ if (getRversion() >= "2.15.1") utils::globalVariables(c("complete", "outcome", "
 #' @param treatment vector. Treatment assignment for patients, 1 for treatment
 #'   group and 0 for control group
 #' @param outcome vector. Normal outcome of the trial.
-#' @param complete vector. Similar length as treatment and outcome variable, 1
+#' @param complete vector. Same length as treatment and outcome variable, 1
 #'   for complete outcome, 0 for an outcome not observed, as the subject is still
 #'   in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
 #'   to follow-up are assumed to be complete.
 #' @param .data NULL. Stores the normal data for analysis. Should not be edited
 #'   by the user.
-#' @param loss_to_fu vector. Similar length as treatment and outcome variable, 1
+#' @param loss_to_fu vector. Same length as treatment and outcome variable, 1
 #'   for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
 #'   out of the predictions, as their outcome will not be observed. Default is
 #'   NULL, meaning no subject is lost to follow-up and the outcomes of all

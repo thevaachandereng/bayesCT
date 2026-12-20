@@ -35,7 +35,7 @@ treatment group.}
 group.}
 
 \item{N0_control}{scalar. Number of observations of the historical control
-group.}
+group. The historical control data are not used in a one-arm design.}
 
 \item{discount_function}{character. If incorporating historical data, specify
 the discount function. Currently supports the Weibull function

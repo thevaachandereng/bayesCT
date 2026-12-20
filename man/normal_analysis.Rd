@@ -38,7 +38,7 @@ group and 0 for control group.}
 
 \item{outcome}{vector. Normal outcome of the trial.}
 
-\item{complete}{vector. Similar length as treatment and outcome variable, 1
+\item{complete}{vector. Same length as treatment and outcome variable, 1
 for complete outcome, 0 for an outcome not observed, as the subject is still
 in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
 to follow-up are assumed to be complete.}
@@ -65,7 +65,7 @@ treatment group.}
 group.}
 
 \item{N0_control}{scalar. Number of observations of the historical control
-group.}
+group. The historical control data are not used in a one-arm design.}
 
 \item{alternative}{character. The string specifying the alternative
 hypothesis, must be one of \code{"greater"} (default), \code{"less"} or
@@ -130,7 +130,7 @@ estimates alpha for each Monte Carlo iteration. See the
 \code{vignette("bdpnormal-vignette", package="bayesDP")} for more
 details.}
 
-\item{loss_to_fu}{vector. Similar length as treatment and outcome variable, 1
+\item{loss_to_fu}{vector. Same length as treatment and outcome variable, 1
 for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
 out of the predictions, as their outcome will not be observed. Default is
 NULL, meaning no subject is lost to follow-up and the outcomes of all
@@ -148,11 +148,11 @@ A list of output for the analysis of Bayesian trial for normal mean:
   \item{\code{alternative}}{
     character. The input parameter of alternative hypothesis.}
   \item{\code{N_treatment}}{
-    scalar. The number of patients enrolled in the experimental group for
-    each simulation.}
+    scalar. The number of patients in the experimental group with a complete
+    outcome.}
   \item{\code{N_control}}{
-    scalar. The number of patients enrolled in the control group for
-    each simulation.}
+    scalar. The number of patients in the control group with a complete
+    outcome.}
   \item{\code{N_enrolled}}{
     vector. The number of patients enrolled in the trial (sum of control
     and experimental group for each simulation).}
@@ -194,4 +194,7 @@ If the enrollment size is at the final sample size, i.e. the maximum
   The predictions for \code{stop_futility} and \code{stop_expected_success}
   assume that the subjects still in follow-up and the subjects not yet enrolled
   will not be lost to follow-up.
+
+  The function stops with an error if an arm has fewer than two subjects with
+  complete data, even if historical data are given for the arm.
 }

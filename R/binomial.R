@@ -9,7 +9,8 @@
 #'   arm.
 #' @param N0_treatment scalar. Sample size of the historical treatment arm.
 #' @param y0_control scalar. Number of events for the historical control arm.
-#' @param N0_control scalar. Sample size of the historical control arm.
+#' @param N0_control scalar. Sample size of the historical control arm. The
+#'   historical control data are not used in a one-arm design.
 #' @param prior vector. Prior values of beta rate, Beta(a0, b0). The default is
 #'   set to Beta(1, 1).
 #' @param h0 scalar. For a single-arm design, the performance goal for the
@@ -39,11 +40,11 @@
 #'   \item{\code{interim_look}}{
 #'     vector. The sample size for each interim look.}
 #'   \item{\code{N_treatment}}{
-#'     scalar. The number of patients enrolled in the experimental group for
-#'     each simulation.}
+#'     scalar. The number of patients in the experimental group who completed
+#'     the trial and had no loss to follow-up.}
 #'   \item{\code{N_control}}{
-#'     scalar. The number of patients enrolled in the control group for
-#'     each simulation.}
+#'     scalar. The number of patients in the control group who completed the
+#'     trial and had no loss to follow-up.}
 #'   \item{\code{N_enrolled}}{
 #'     vector. The number of patients enrolled in the trial (sum of control
 #'     and experimental group for each simulation. )}
@@ -122,6 +123,13 @@ binomialBACT <- function(
     stopifnot((y0_treatment > 0 & N0_treatment > 0), y0_treatment <= N0_treatment,
               (discount_function == "identity" | discount_function == "weibull" |
                  discount_function == "scaledweibull"))
+  }
+
+  # Historical data for control group are not used in a one-arm design
+  if (is.null(p_control) & (!is.null(y0_control) | !is.null(N0_control))) {
+    warning("The historical control data are not used in a one-arm design!")
+    y0_control <- NULL
+    N0_control <- NULL
   }
 
   # Checking historical data for control group
@@ -706,7 +714,7 @@ beta_prior <- function(a0 = 1, b0 = 1, .data = NULL) {
 #'   group and 0 for control group
 #' @param outcome vector. Binomial outcome of the trial, 1 for response (success
 #'   or failure), 0 for no response.
-#' @param complete vector. Similar length as treatment and outcome variable, 1
+#' @param complete vector. Same length as treatment and outcome variable, 1
 #'   for complete outcome, 0 for an outcome not observed, as the subject is still
 #'   in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
 #'   to follow-up are assumed to be complete.
@@ -722,7 +730,7 @@ beta_prior <- function(a0 = 1, b0 = 1, .data = NULL) {
 #'   the margin for the difference in proportions between the treatment and
 #'   control arms. Default is \code{h0 = 0}, which is valid only for two-arm
 #'   designs.
-#' @param loss_to_fu vector. Similar length as treatment and outcome variable, 1
+#' @param loss_to_fu vector. Same length as treatment and outcome variable, 1
 #'   for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
 #'   out of the predictions, as their outcome will not be observed. Default is
 #'   NULL, meaning no subject is lost to follow-up and the outcomes of all
@@ -740,6 +748,9 @@ beta_prior <- function(a0 = 1, b0 = 1, .data = NULL) {
 #'   assume that the subjects still in follow-up and the subjects not yet enrolled
 #'   will not be lost to follow-up.
 #'
+#'   The function stops with an error if an arm has no subjects with complete
+#'   data, even if historical data are given for the arm.
+#'
 #' @importFrom stats rbinom glm
 #' @importFrom dplyr mutate filter group_by bind_rows select n summarize
 #' @importFrom bayesDP bdpbinomial
@@ -755,11 +766,11 @@ beta_prior <- function(a0 = 1, b0 = 1, .data = NULL) {
 #'   \item{\code{alternative}}{
 #'     character. The input parameter of alternative hypothesis.}
 #'   \item{\code{N_treatment}}{
-#'     integer. The number of patients enrolled in the experimental group for
-#'     each simulation.}
+#'     integer. The number of patients in the experimental group with a complete
+#'     outcome.}
 #'   \item{\code{N_control}}{
-#'     integer. The number of patients enrolled in the control group for
-#'     each simulation.}
+#'     integer. The number of patients in the control group with a complete
+#'     outcome.}
 #'   \item{\code{N_enrolled}}{
 #'     vector. The number of patients enrolled in the trial (sum of control
 #'     and experimental group for each simulation.)}
@@ -816,6 +827,12 @@ binomial_analysis <- function(
   loss_to_fu            = NULL
 ) {
 
+  # Checking treatment
+  if (length(treatment) != length(outcome) | !all(treatment %in% c(0, 1))) {
+    stop("'treatment' must be a vector of 0 and 1 with the same length as 'outcome'!")
+  }
+  treatment <- as.integer(treatment == 1)
+
   # If 'loss_to_fu' is NULL, assume no subject is lost to follow-up
   if (is.null(loss_to_fu)) {
     loss_to_fu <- rep(0, length(outcome))
@@ -829,15 +846,12 @@ binomial_analysis <- function(
   if (is.null(complete)) {
     complete <- 1 - loss_to_fu
   }
+  if (length(complete) != length(outcome) | !all(complete %in% c(0, 1))) {
+    stop("'complete' must be a vector of 0 and 1 with the same length as 'outcome'!")
+  }
+  complete <- as.integer(complete == 1)
   if (any(complete == 1 & loss_to_fu == 1)) {
     stop("A subject lost to follow-up cannot have a complete outcome!")
-  }
-
-  # Checking h0 as the performance goal for single arm
-  if (sum(treatment == 0) == 0) {
-    if (h0 <= 0 | h0 >= 1) {
-      stop("For a one-arm binomial design, delta (h0) must be between 0 and 1!")
-    }
   }
 
   # If the maximum of an arm is NULL, the enrollment of the arm is complete
@@ -846,6 +860,21 @@ binomial_analysis <- function(
   }
   if (is.null(N_max_control)) {
     N_max_control <- sum(treatment == 0)
+  }
+
+  # Single arm, if no control subject is enrolled or still to enroll
+  single_arm <- sum(treatment == 0) == 0 & N_max_control == 0
+  if (single_arm) {
+    # Checking h0 as the performance goal for single arm
+    if (h0 <= 0 | h0 >= 1) {
+      stop("For a one-arm binomial design, delta (h0) must be between 0 and 1!")
+    }
+    # Historical data for control group are not used in a one-arm design
+    if (!is.null(y0_control) | !is.null(N0_control)) {
+      warning("The historical control data are not used in a one-arm design!")
+      y0_control <- NULL
+      N0_control <- NULL
+    }
   }
 
   # Number of subjects still to enroll in each arm
@@ -895,6 +924,14 @@ binomial_analysis <- function(
     filter(subject_enrolled,
            !subject_impute_success)
 
+  # Stop if an arm does not have a subject with complete data
+  N_arm <- sum(data$treatment == 1)
+  if (!single_arm) {
+    N_arm <- c(N_arm, sum(data$treatment == 0))
+  }
+  if (any(N_arm < 1)) {
+    stop("An arm has no subjects with complete data!")
+  }
 
   if (sum(data$treatment == 0) != 0) {
     y_c <- sum(data$outcome[data$treatment == 0])
