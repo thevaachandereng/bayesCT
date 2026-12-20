@@ -100,15 +100,18 @@ randomize <- function(block_size           = 2,
 #'
 #' @description Wrapper function for the hypothesis in the trial.
 #'
-#' @param delta numeric. Threshold set for margin in null hypothesis. The
-#'   default is set to 0.
+#' @param delta numeric. Margin in the null hypothesis for two-arm designs;
+#'   with \code{alternative = "less"}, the test is effect < -delta.
+#'   For single-arm designs, the absolute performance goal for the treatment
+#'   group: the event rate (binomial, must be in (0, 1)) or the mean (normal).
+#'   The default is set to 0.
 #' @param futility_prob numeric. Probability of futility. The default is 0.05.
 #' @param prob_accept_ha numeric. Posterior probability of accepting alternative
 #'   hypothesis. The default is 0.95.
 #' @param expected_success_prob numeric. Probability of expected success.
 #' @param alternative character. The string specifying the alternative
 #'   hypothesis, must be one of \code{"greater"} (default), \code{"less"} or
-#'   \code{"two.sided"}.
+#'   \code{"two-sided"}.
 #' @inheritParams study_details
 #'
 #' @return A list with information of hypothesis testing (threshold, futility

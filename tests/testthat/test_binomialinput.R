@@ -18,3 +18,21 @@ test_that("The data binomial are", {
                              complete  = binomialdata$complete)$outcome,
                binomialdata$outcome)
 })
+
+context("")
+test_that("The data binomial loss to follow-up is used in the analysis", {
+  input <- data_binomial(treatment  = binomialdata$treatment,
+                         outcome    = binomialdata$outcome,
+                         complete   = binomialdata$complete,
+                         loss_to_fu = 1 - binomialdata$complete)
+  expect_equal(input$loss_to_fu, 1 - binomialdata$complete)
+  input$loss_to_fu[binomialdata$complete == 1] <- 1
+  expect_error(analysis(input, type = "binomial"), "cannot have a complete outcome")
+  # The piped input is kept if loss_to_fu is not given
+  input <- hypothesis(delta = 0.1) %>%
+    data_binomial(treatment = binomialdata$treatment,
+                  outcome   = binomialdata$outcome,
+                  complete  = binomialdata$complete)
+  expect_equal(input$h0, 0.1)
+  expect_null(input$loss_to_fu)
+})

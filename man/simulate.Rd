@@ -7,8 +7,7 @@
 simulate(input, no_of_sim = 10000, .data = NULL)
 }
 \arguments{
-\item{input}{list. Input function for all inputs in binomial, normal, and
-survival.}
+\item{input}{list. Input function for all inputs in binomial and normal.}
 
 \item{no_of_sim}{numeric. Number of simulations to run.}
 
@@ -26,7 +25,8 @@ A list with results of the simulation (power and type I error) and
     data frame. A data frame with the interim look and power at each look.}
   \item{\code{type1_error}}{
     scalar. The type I error or the proportion of times the trial rejects the null
-    when the parameters are simulated under the null hypothesis.}
+    when the parameters are simulated at the boundary of the null hypothesis.
+    Trials that stop for futility are not counted as rejections.}
   \item{\code{est_final}}{
     vector. The final estimate of the difference in posterior estimate of
     treatment and posterior estimate of the control group for all the
@@ -38,15 +38,25 @@ A list with results of the simulation (power and type I error) and
     vector. The number of patients enrolled in the trial (sum of control
     and experimental group for each simulation).}
   \item{\code{stop_futility}}{
-    vector. Did the trial stop for futility during imputation of patient
-    who had loss to follow up? 1 for yes and 0 for no.}
-  \item{\code{stop_expected_success}}{
-    vector. Did the trial stop for early success during imputation of patient
-    who had loss to follow up? 1 for yes and 0 for no.}
+    vector. Did the trial stop for futility at an interim look? 1 for yes
+    and 0 for no.}
+  \item{\code{stop_expect_success}}{
+    vector. Did the trial stop for expected success at an interim look? 1 for
+    yes and 0 for no.}
 
 }
 }
 \description{
 Wrapper function for complete binomial and normal function to
   compute power and type I error.
+}
+\details{
+The type I error is simulated with the same design, h0 and
+  alternative as the power, with the true treatment parameter moved to the
+  boundary of the null hypothesis. For a single-arm trial, p_treatment
+  (binomial) or mu_treatment (normal) is set to h0. For a two-arm trial, the
+  treatment effect is set to h0, or -h0 for \code{alternative = "less"}:
+  p_treatment = p_control + h0 and mu_treatment = mu_control + h0, with -h0
+  in place of h0 for \code{alternative = "less"}. Trials that stop for
+  futility count as failures for both the power and the type I error.
 }

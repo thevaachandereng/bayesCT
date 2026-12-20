@@ -35,7 +35,7 @@ randomization <- function(N_total, block = 2, allocation = c(1, 1)) {
   }
 
   if (any(block %% sum(allocation) != 0)) {
-    stop("The sum of 'allocation' must be a multiple of 'block'")
+    stop("'block' must be a multiple of the sum of 'allocation'")
   }
 
   if (N_total < sum(block)) {

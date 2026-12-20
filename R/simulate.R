@@ -3,11 +3,19 @@
 #' @description Wrapper function for complete binomial and normal function to
 #'   compute power and type I error.
 #'
-#' @param input list. Input function for all inputs in binomial, normal, and
-#'   survival.
+#' @param input list. Input function for all inputs in binomial and normal.
 #' @param no_of_sim numeric. Number of simulations to run.
 #' @param .data NULL. Stores the proportion of control and treatment, please do
 #'   not fill it in.
+#'
+#' @details The type I error is simulated with the same design, h0 and
+#'   alternative as the power, with the true treatment parameter moved to the
+#'   boundary of the null hypothesis. For a single-arm trial, p_treatment
+#'   (binomial) or mu_treatment (normal) is set to h0. For a two-arm trial, the
+#'   treatment effect is set to h0, or -h0 for \code{alternative = "less"}:
+#'   p_treatment = p_control + h0 and mu_treatment = mu_control + h0, with -h0
+#'   in place of h0 for \code{alternative = "less"}. Trials that stop for
+#'   futility count as failures for both the power and the type I error.
 #'
 #' @return A list with results of the simulation (power and type I error) and
 #'   the input.
@@ -19,7 +27,8 @@
 #'     data frame. A data frame with the interim look and power at each look.}
 #'   \item{\code{type1_error}}{
 #'     scalar. The type I error or the proportion of times the trial rejects the null
-#'     when the parameters are simulated under the null hypothesis.}
+#'     when the parameters are simulated at the boundary of the null hypothesis.
+#'     Trials that stop for futility are not counted as rejections.}
 #'   \item{\code{est_final}}{
 #'     vector. The final estimate of the difference in posterior estimate of
 #'     treatment and posterior estimate of the control group for all the
@@ -31,11 +40,11 @@
 #'     vector. The number of patients enrolled in the trial (sum of control
 #'     and experimental group for each simulation).}
 #'   \item{\code{stop_futility}}{
-#'     vector. Did the trial stop for futility during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
-#'   \item{\code{stop_expected_success}}{
-#'     vector. Did the trial stop for early success during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     vector. Did the trial stop for futility at an interim look? 1 for yes
+#'     and 0 for no.}
+#'   \item{\code{stop_expect_success}}{
+#'     vector. Did the trial stop for expected success at an interim look? 1 for
+#'     yes and 0 for no.}
 #'
 #' }
 #'
@@ -49,41 +58,36 @@
 simulate <- function(input, no_of_sim = 10000, .data = NULL) {
   output_power <- list()
   output_type1 <- list()
-  input_t1 <- input
+
+  # Checking the outcome type
+  if (is.null(input$p_treatment) & is.null(input$mu_treatment)) {
+    stop("input must contain p_treatment (binomial) or mu_treatment (normal)!")
+  }
+
+  # Historical data for control group are not used in a one-arm design
+  # - one warning here instead of one for each simulated trial
+  if (is.null(input$p_control) & is.null(input$mu_control) &
+      (!is.null(input$y0_control) | !is.null(input$mu0_control) |
+         !is.null(input$sd0_control) | !is.null(input$N0_control))) {
+    warning("The historical control data are not used in a one-arm design!")
+    input$y0_control  <- NULL
+    input$mu0_control <- NULL
+    input$sd0_control <- NULL
+    input$N0_control  <- NULL
+  }
+
+  # Type I error scenario: truth at the boundary of the null hypothesis
+  input_t1 <- null_scenario(input)
 
   if (!is.null(input_t1$p_treatment)) {
-    if (!is.null(input_t1$p_control)) {
-      input_t1$p_treatment <- input_t1$p_control
-    } else {
-      input_t1$h0 <- 0
-    }
     for (i in 1:no_of_sim) {
       output_power[[i]] <- do.call(binomialBACT, input)
       output_type1[[i]] <- do.call(binomialBACT, input_t1)
     }
   } else if (!is.null(input_t1$mu_treatment)) {
-    if (!is.null(input_t1$mu_control)) {
-      input_t1$mu_treatment <- input_t1$mu_control
-    } else {
-      input_t1$h0 <- 0
-    }
     for (i in 1:no_of_sim) {
       output_power[[i]] <- do.call(normalBACT, input)
       output_type1[[i]] <- do.call(normalBACT, input_t1)
-    }
-  } else if (!is.null(input_t1$hazard_treatment)) {
-    if (!is.null(input_t1$hazard_control)) {
-      input_t1$hazard_treatment <- input_t1$hazard_control
-    } else {
-      if (!is.null(input_t1$h0)) {
-        input_t1$h0 <- input_t1$h0 + 0.10
-      } else {
-        input_t1$h0 <- 0.75
-      }
-    }
-    for (i in 1:no_of_sim) {
-      output_power[[i]] <- do.call(survivalBACT, input)
-      output_type1[[i]] <- do.call(survivalBACT, input_t1)
     }
   }
 
@@ -126,10 +130,12 @@ simulate <- function(input, no_of_sim = 10000, .data = NULL) {
 
   prob_ha_t1 <- output_type1 %>%
     map_dbl(c("post_prob_accept_alternative"))
-  expect_success_t1 <- output_type1 %>%
-    map_dbl(c("stop_expected_success"))
+  stop_futility_t1 <- output_type1 %>%
+    map_dbl(c("stop_futility"))
 
-  type1_error <- mean(prob_ha_t1 > output_power[[1]]$prob_of_accepting_alternative)
+  # Same rule as power: trials stopped for futility do not succeed
+  type1_error <- mean(stop_futility_t1 == 0 &
+                        prob_ha_t1 > output_power[[1]]$prob_of_accepting_alternative)
 
   return(list(input                         = input,
               power                         = power,
@@ -140,4 +146,48 @@ simulate <- function(input, no_of_sim = 10000, .data = NULL) {
               stop_expect_success           = expect_success,
               stop_futility                 = stop_fail))
 
+}
+
+
+#' @title Type I error scenario for the simulation wrapper
+#'
+#' @description Moves the true treatment parameter to the boundary of the null
+#'   hypothesis, keeping h0, alternative and all other inputs of the power
+#'   simulation.
+#'
+#' @inheritParams simulate
+#'
+#' @return The input list with the treatment parameter at the null boundary.
+#'
+#' @noRd
+
+null_scenario <- function(input) {
+  # Same defaults as binomialBACT and normalBACT
+  h0          <- ifelse(is.null(input$h0), 0, input$h0)
+  alternative <- ifelse(is.null(input$alternative), "greater", input$alternative)
+
+  # Two-arm boundary: effect = h0 ('greater', 'two-sided') or -h0 ('less')
+  margin <- ifelse(alternative == "less", -h0, h0)
+
+  if (!is.null(input$p_treatment)) {
+    if (!is.null(input$p_control)) {
+      input$p_treatment <- input$p_control + margin
+    } else {
+      if (h0 <= 0 | h0 >= 1) {
+        stop("For a one-arm binomial design, delta (h0) must be between 0 and 1!")
+      }
+      input$p_treatment <- h0
+    }
+    if (input$p_treatment <= 0 | input$p_treatment >= 1) {
+      stop("The null boundary p_control + delta (p_control - delta for alternative = \"less\") must be between 0 and 1!")
+    }
+  } else if (!is.null(input$mu_treatment)) {
+    if (!is.null(input$mu_control)) {
+      input$mu_treatment <- input$mu_control + margin
+    } else {
+      input$mu_treatment <- h0
+    }
+  }
+
+  input
 }

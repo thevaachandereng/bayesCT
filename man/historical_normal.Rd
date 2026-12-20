@@ -35,7 +35,7 @@ treatment group.}
 group.}
 
 \item{N0_control}{scalar. Number of observations of the historical control
-group.}
+group. The historical control data are not used in a one-arm design.}
 
 \item{discount_function}{character. If incorporating historical data, specify
 the discount function. Currently supports the Weibull function
@@ -71,11 +71,11 @@ historical control group. Not used when \code{discount_function =
 "identity"}.}
 
 \item{method}{character. Analysis method with respect to estimation of the
-weight parameter alpha. Default method \code{"mc"} estimates alpha for each
-Monte Carlo iteration. Alternate value \code{"fixed"} estimates alpha once
-and holds it fixed throughout the analysis.  See the the
-\code{\link[bayesDP]{bdpsurvival}} vignette \cr
-\code{vignette("bdpsurvival-vignette", package="bayesDP")} for more
+weight parameter alpha. Default method \code{"fixed"} estimates alpha once
+and holds it fixed throughout the analysis. Alternate value \code{"mc"}
+estimates alpha for each Monte Carlo iteration. See the
+\code{\link[bayesDP]{bdpnormal}} vignette \cr
+\code{vignette("bdpnormal-vignette", package="bayesDP")} for more
 details.}
 
 \item{.data}{NULL. Stores the normal data for analysis. Should not

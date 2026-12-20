@@ -1,12 +1,12 @@
 ---
 title: "Binomial Outcomes"
 author: "Thevaa Chandereng, Donald Musgrove, Graeme L. Hickey"
-output: 
-  github_document:
+output:
+  rmarkdown::html_vignette:
     toc: true
     fig_width: 10.08
     fig_height: 6
-  rmarkdown::html_vignette:
+  github_document:
     toc: true
     fig_width: 10.08
     fig_height: 6
@@ -16,7 +16,7 @@ vignette: >
   %\VignetteIndexEntry{Binomial Outcomes}
   %\VignetteEncoding{UTF-8}
   %\VignetteEngine{knitr::rmarkdown}
-editor_options: 
+editor_options:
   chunk_output_type: console
 ---
 
@@ -32,67 +32,74 @@ library(bayesCT)
 
 # Introduction
 
-The purpose of this vignette is to introduce how to simulate and analyze an adaptive Bayesian clinical trial for binomial outcomes. The simulation section compromises the design of the trial itself which provides type I error rate and power at each interim look. We use the beta-binomial conjugate prior for the estimation of posterior probabilities. Available historical data can be used as an informative prior; we use the `bayesDP` package as the engine for incorporating the historical data. By default, the model uses a non-informative prior of $Beta(a = 1, b = 1)$ with or without the incorporation of historical data. Instead of using traditional R function, we use pipes to input our parameters. 
+The purpose of this vignette is to introduce how to simulate and analyze an adaptive Bayesian clinical trial for binomial outcomes. The simulation section comprises the design of the trial itself, which provides the type I error rate and power at each interim look. We use the beta-binomial conjugate prior for the estimation of posterior probabilities. Available historical data can be used as an informative prior; we use the `bayesDP` package as the engine for incorporating the historical data. By default, the model uses a non-informative prior of $\mathcal{B}eta(a_0 = 1, b_0 = 1)$ with or without the incorporation of historical data. Instead of using traditional R function, we use pipes to input our parameters.
 
-# Estimation of treatment difference 
+# Estimation of treatment difference
 
-Let $y$ and $N$ denote the number of events and the sample size, respectively. Let $a_0$ and $b_0$ denote the rate parameters of a Beta distribution. Then, the posterior distribution of the event rate under vague (flat) prior distributions is
+Let $y$ and $N$ denote the number of events and the sample size, respectively. Let $a_0$ and $b_0$ denote the two shape parameters of the Beta prior distribution, both of which must be positive. Then, the posterior distribution of the event rate is
 
 \[
 \tilde{\theta}\mid y,N \; \sim \; \mathcal{B}eta\left(y+a_0,\,N-y+b_0 \right).
 \]
 
 When historical data is present, $y_0$ and $N_0$ denote the number of events and sample size of the historical data. The weight of the historical data included in the study design and analysis is denoted by $\hat\alpha$. For more details on the computation of $\hat{\alpha}$, please refer to the vignette of binomial counts available [here](https://CRAN.R-project.org/package=bayesDP).
-The posterior distribution of the event rate with historical data incorporated under vague (flat) prior distributions is 
+The posterior distribution of the event rate with historical data incorporated is
 
 \[
-\tilde{\theta} \mid y,N, y_0, N_0 \; \sim \; \mathcal{B}eta\left(y+y_0\hat{\alpha}+a_0,\, N-y+\hat{\alpha}(N_0-y_0)+b_0 \right),
+\tilde{\theta} \mid y,N, y_0, N_0 \; \sim \; \mathcal{B}eta\left(y+y_0\hat{\alpha}+a_0,\, N-y+\hat{\alpha}(N_0-y_0)+b_0 \right).
 \]
 
-Since there is no closed-form solution for the difference in beta distributed random variables, we use Monte Carlo simulations to estimate the posterior of the treatment difference. 
+In a one-arm trial, the posterior of the event rate in the treatment group, $\tilde{\theta}_T$, is compared directly with a fixed performance goal. In a two-arm trial, the quantity of interest is the difference in proportions, $\tilde{\theta}_T - \tilde{\theta}_C$, where $\tilde{\theta}_T$ is the posterior of the event rate in the treatment group and $\tilde{\theta}_C$ is the posterior of the event rate in the control group. Since there is no closed-form solution for the difference in beta distributed random variables, we use Monte Carlo simulations to estimate the posterior of the treatment difference.
 
-The estimation of the difference in proportions is $\tilde{\theta}_T - \tilde{\theta}_C$, where $\theta_T$ is the posterior of the event rates in the treatment group and $\theta_C$ is the posterior of the event rates in the control group.
-
-The following section lays out each of the functions and inputs for carrying out simulations and analyses of Bayesian adaptive trials. 
+The following section lays out each of the functions and inputs for carrying out simulations and analyses of Bayesian adaptive trials.
 
 # Wrapper function for design and analysis
 
-Unlike traditional R functions, the `bayesCT` package depends on pipe inputs with different wrapper functions. The key wrapper functions are: 
+Unlike traditional R functions, the `bayesCT` package depends on pipe inputs with different wrapper functions. The key wrapper functions for binomial outcomes are:
 
-* `binomial_outcome`: specifying event rates.
-* `study_details`: specifying sample size, study length, interim looks, and loss to follow-up.
+* `binomial_outcome`: specifying the event rates used to simulate the data. The control event rate is left out for a one-arm trial.
+* `study_details`: specifying the maximum sample size, the follow-up period of each subject, interim looks, and loss to follow-up.
 * `enrollment_rate`: specifying enrollment.
 * `hypothesis`: specifying the hypothesis for both simulation and analysis.
-* `randomize`: specifying the randomization scheme. 
-* `impute`: specifying imputation of outcomes at the interim looks.
-* `beta_prior`: specifying the non-informative prior. 
+* `randomize`: specifying the randomization scheme in a two-arm trial.
+* `impute`: specifying the number of imputations and posterior draws used at the interim looks.
+* `beta_prior`: specifying the Beta prior.
 * `historical_binomial`: specifying historical data, if available. This function should only be used when historical data is incorporated in the analysis or simulation. For more details on the method and computation, please see [https://CRAN.R-project.org/package=bayesDP](https://CRAN.R-project.org/package=bayesDP).
-* `data_binomial`: inputting data with a binomial outcome. 
-* `analysis`: analyzing a trial at an interim analysis.
-* `simulate`: simulating trials. **Note:** should only be used as the terminal end of the pipe. 
+* `data_binomial`: inputting data with a binomial outcome.
+* `analysis`: analyzing a trial at an interim or final analysis. **Note:** should only be used as the terminal end of the pipe.
+* `simulate`: simulating trials. **Note:** should only be used as the terminal end of the pipe.
+
+Apart from `analysis` and `simulate`, the piped input is stored in the `.data` argument of each wrapper function. Therefore, every argument before `.data` should be filled in by name, as in the examples below. If an argument is left out, the piped input is assigned to that argument and the inputs from the earlier steps of the pipe are lost.
 
 # Design of adaptive trials
 
-In the following section, we will discuss the design of adaptive trials using `bayesCT` for binomial outcomes. We illustrate an example for one-arm trial and two-arm trials using the wrapper functions described above. 
+In the following section, we will discuss the design of adaptive trials using `bayesCT` for binomial outcomes. We illustrate an example for one-arm trial and two-arm trials using the wrapper functions described above.
 
 ## One-arm trial
 
 In the example below, we will illustrate how to compute power, type 1 error, and other characteristics for an objective performance criterion (OPC) (or performance goal; PG) trial with an observed proportion of events and hypothesis described as follows,
 
 \[
-H_0: \theta_{treatment} \geq 0.08 \qquad H_A:\theta_{treatment} < 0.08.
+H_0: \theta_{treatment} \geq 0.11 \qquad H_A:\theta_{treatment} < 0.11,
 \]
 
-The most important wrapper functions are `study_details` and `binomial_outcome` (especially since there are no default values).
+where 0.11 is the performance goal for the proportion of events in the treatment group.
 
-Binomial events are simulated using an event rate of 0.08. The total sample size is 900 with a study length of 50 days. A 10% loss to follow-up as assumed. Based on this information, the adaptive trials are simulated 2 times to obtain the following output (**Note:**: for the purpose of generating the vignette quickly, we reduce the number of simulations to 5, you should use a much larger value, e.g., 10,000). The aforementioned inputs were chosen for illustration purposes only.
+The most important wrapper functions are `study_details` and `binomial_outcome` (especially since there are no default values). In a one-arm binomial trial, the performance goal must also be set with `hypothesis`, since the default value of `delta` (0) is not a valid proportion; it is described in more detail below.
+
+Binomial events are simulated using an event rate of 0.08, which is below the performance goal. The maximum sample size is 900 and the outcome of each subject is observed 50 days after enrollment. A 10% loss to follow-up is assumed. Based on this information, the adaptive trials are simulated 2 times to obtain the following output (**Note:** for the purpose of generating the vignette quickly, we reduce the number of simulations to 2, you should use a much larger value, e.g., 10,000). The aforementioned inputs were chosen for illustration purposes only.
 
 ```{r opcbinomial}
 value <- binomial_outcome(p_treatment = 0.08) %>%
-   study_details(total_sample_size     = 900, 
-                 study_period          = 50,
-                 interim_look          = NULL,
-                 prop_loss_to_followup = 0.10)
+  study_details(total_sample_size     = 900,
+                study_period          = 50,
+                interim_look          = NULL,
+                prop_loss_to_followup = 0.10) %>%
+  hypothesis(delta                 = 0.11,
+             futility_prob         = 0.05,
+             prob_accept_ha        = 0.95,
+             expected_success_prob = 0.90,
+             alternative           = "less")
 
 # Simulate 2 trials
 output <- value %>%
@@ -102,39 +109,50 @@ output <- value %>%
 str(output)
 ```
 
-To allow for early stopping for success or futility, we can add interim looks to the design. We'll check for success or futility at the enrollment of the 600-th, 700-th and 800-th subject. Upon adding this interim look requirement, the trial is simulated 2 times to obtain the output. 
+The output of `simulate` is a list with the following elements:
+
+* `input`: the inputs used in the simulation.
+* `power`: a data frame with the sample size at each look (`interim_looks`) and the cumulative power up to that look.
+* `type1_error`: the proportion of trials that accept the alternative hypothesis when the data are simulated on the boundary of the null hypothesis. In a one-arm trial, the event rate in the treatment group is set to the performance goal (0.11 here), and the rest of the design is unchanged.
+* `est_final`: the posterior mean of the event rate in the treatment group (one-arm trial) or of the difference in event rates (two-arm trial) at the final analysis of each trial.
+* `post_prob_accept_alternative`: the posterior probability of the alternative hypothesis at the final analysis of each trial.
+* `N_enrolled`: the number of subjects enrolled when each trial stopped.
+* `stop_expect_success`: 1 if the trial stopped enrollment early for expected success, 0 otherwise.
+* `stop_futility`: 1 if the trial stopped for futility, 0 otherwise.
+
+To allow for early stopping for success or futility, we can add interim looks to the design. We'll check for success or futility at the enrollment of the 600-th, 700-th and 800-th subject. Upon adding this interim look requirement, the trial is simulated 2 times to obtain the output.
 
 ```{r opcinterimlook}
 # Adding interim looks
 value <- value %>%
-  study_details(total_sample_size     = 900, 
+  study_details(total_sample_size     = 900,
                 study_period          = 50,
                 interim_look          = c(600, 700, 800),
                 prop_loss_to_followup = 0.10)
 
 # Simulate 2 trials
-output <- value %>% 
+output <- value %>%
   simulate(no_of_sim = 2)
 
 str(output)
 ```
 
-Patient enrollment is assumed to follow a Poisson process. The default enrollment rate is 0.3 patients per day. In this simulation we'll introduce a step-wise Poisson process with rate $\lambda$ as follows:
+Patient enrollment is assumed to follow a Poisson process. The default enrollment rate is 0.3 patients per day. In this simulation we'll introduce a step-wise Poisson process with a knot at day 25, so that the rate $\lambda_d$ used on day $d$ of the enrollment process is
 
 \[
-\lambda = \left\{
+\lambda_d = \left\{
 \begin{array}{ll}
-      0.3 & \text{time} \in [0, 25) \\
-      1 & \text{time} \in [25, \infty) \\
-\end{array} 
+      0.3 & d = 1, \ldots, 25 \\
+      1 & d \geq 26 \\
+\end{array}
 \right.
 \]
 
-This enrollment scheme is illustrated below. 
+That is, the first rate is used up to and including the day of the knot, and the knot is counted from the first day of the enrollment process. For more details, please see the Recruitment section of `vignette("bayesCT", package = "bayesCT")`. This enrollment scheme is illustrated below.
 
 ```{r opcenrollment}
 value <- value %>%
-  enrollment_rate(lambda = c(0.3, 1), 
+  enrollment_rate(lambda = c(0.3, 1),
                   time   = 25)
 
 output <- value %>%
@@ -143,62 +161,66 @@ output <- value %>%
 str(output)
 ```
 
-The hypothesis is an important wrapper function which controls the probability of futility, probability of accepting the alternative hypothesis, probability of early success, the alternative hypothesis, and the treatment difference margin.
- 
-Since, in an OPC trial, the proportion of events in the treatment group are simulated using the input provided, `delta` controls the maximum threshold allowed for the trial to succeed/fail. The default value of `delta` is 0. Here, we'll use `delta = -0.03` (i.e. $\hat\theta_{treatment} - 0.08 > -0.03$). 
+The hypothesis is an important wrapper function which controls the probability of futility, probability of accepting the alternative hypothesis, probability of early success, the alternative hypothesis, and the performance goal or treatment difference margin. Its arguments are:
 
-We'll further set the futility probability to 0.05, the expected success probability for early stopping to 0.90, and the final probability of accepting the alternative to 0.95. The alternative is `"less"` due to the hypothesis function specified above.
+* `delta`: in an OPC trial, `delta` is the performance goal itself, i.e. the proportion of events that the treatment group is tested against, and it must lie between 0 and 1. It does not depend on the event rate used to simulate the data (0.08 here). In a two-arm trial, `delta` is the margin for the difference in event rates (see the two-arm trial below).
+* `futility_prob`: at an interim look, the trial stops for futility if the predictive probability of success at the maximum sample size is below `futility_prob`.
+* `prob_accept_ha`: the alternative hypothesis is accepted if its posterior probability is above `prob_accept_ha`.
+* `expected_success_prob`: at an interim look, enrollment stops for expected success if the predictive probability of success with the subjects already enrolled, once their follow-up is complete, is above `expected_success_prob`.
+* `alternative`: one of `"greater"`, `"less"` or `"two-sided"`. In an OPC trial, `"greater"` tests $\theta_{treatment} > \delta$, `"less"` tests $\theta_{treatment} < \delta$, and `"two-sided"` uses the larger of the two posterior probabilities. Since the two-sided test accepts the alternative when either one-sided probability is above `prob_accept_ha`, `prob_accept_ha` should be set to 0.975 for a two-sided test at the 5% level.
+
+Here, we'll use `delta = 0.11` and `alternative = "less"` (i.e. $\theta_{treatment} < 0.11$ under the alternative), as in the hypothesis specified above. We'll further set the futility probability to 0.05, the expected success probability for early stopping to 0.90, and the final probability of accepting the alternative to 0.95.
 
 ```{r opchypo}
 value <- value %>%
-  hypothesis(delta                 = -0.03, 
-             futility_prob         = 0.05, 
-			       prob_accept_ha        = 0.95,
-             expected_success_prob = 0.90, 
-			       alternative           = "less")
+  hypothesis(delta                 = 0.11,
+             futility_prob         = 0.05,
+             prob_accept_ha        = 0.95,
+             expected_success_prob = 0.90,
+             alternative           = "less")
 
 output <- value %>%
   simulate(no_of_sim = 2)
 ```
 
-Next, we'll illustrate imputations for imputing outcomes for subjects loss to follow up. We'll carry out 5 imputations and draw 1000 values from the posterior of each imputation. 
+Next, we'll illustrate imputations for imputing outcomes for subjects not yet followed up at an interim look, and for subjects not yet enrolled. We'll carry out 5 imputations and draw 1000 values from the posterior of each imputation.
 
 ```{r opcimpute}
 value <- value %>%
-  impute(no_of_impute = 5, 
+  impute(no_of_impute = 5,
          number_mcmc  = 1000)
 
 output <- value %>%
-  simulate(no_of_sim = 10)
+  simulate(no_of_sim = 2)
 ```
 
-The default non-informative beta prior used in the simulation is $\mathcal{B}eta(1, 1)$. In our OPC trial simulation, we'll change the default to $\mathcal{B}eta(5, 5)$. This will increase the weight of the non-informative prior in the simulation. This non-informative beta prior is implemented using beta_prior wrapper function.
+The default beta prior used in the simulation is the non-informative $\mathcal{B}eta(1, 1)$. In our OPC trial simulation, we'll change the default to $\mathcal{B}eta(5, 5)$, which is implemented using the `beta_prior` wrapper function. Both shape parameters, `a0` and `b0`, must be positive. Since $\mathcal{B}eta(5, 5)$ adds 5 events and 5 non-events to the data, it puts more weight on the prior than the default prior does and pulls the posterior event rate towards 0.5.
 
 ```{r opcprior}
 value <- value %>%
-  beta_prior(a0 = 5, 
+  beta_prior(a0 = 5,
              b0 = 5)
 
 output <- value %>%
   simulate(no_of_sim = 2)
 ```
 
-Historical data is not required to compute the simulation. However, if historical data is available, it can be incorporated into the analysis using the discount prior approach as implemented in the `bayesDP` R package. 
- 
-In our OPC trial, we'll illustrate historical data incorporation. We'll assume that the historical data had 5 events in 55 subjects. We'll incorporate this historical data using the identity discount function. 
+Historical data is not required to compute the simulation. However, if historical data is available, it can be incorporated into the analysis using the discount prior approach as implemented in the `bayesDP` R package.
 
-For more details on the historical data incorporation method and computation, please see [https://CRAN.R-project.org/package=bayesDP](https://CRAN.R-project.org/package=bayesDP). 
+In our OPC trial, we'll illustrate historical data incorporation. We'll assume that the historical data had 5 events in 55 subjects. We'll incorporate this historical data using the identity discount function.
+
+For more details on the historical data incorporation method and computation, please see [https://CRAN.R-project.org/package=bayesDP](https://CRAN.R-project.org/package=bayesDP).
 
 ```{r opchist}
 value <- value %>%
-  historical_binomial(y0_treatment      = 5, 
+  historical_binomial(y0_treatment      = 5,
                       N0_treatment      = 55,
                       discount_function = "identity",
-                      y0_control        = NULL, 
+                      y0_control        = NULL,
                       N0_control        = NULL,
-                      alpha_max         = 1, 
+                      alpha_max         = 1,
                       fix_alpha         = FALSE,
-                      weibull_scale     = 0.135, 
+                      weibull_scale     = 0.135,
                       weibull_shape     = 3,
                       method            = "fixed")
 
@@ -206,34 +228,34 @@ output <- value %>%
   simulate(no_of_sim = 2)
 ```
 
-The above flow was for illustrative purposes. Instead of inputting parameters step by step, the trial parameters can be filled in all at once as illustrated below. The pipe function connects all inputs together and the trial is simulated 2 times to obtain results.
+The above flow was for illustrative purposes. Instead of inputting parameters step by step, the trial parameters can be filled in all at once as illustrated below. The pipe function connects all inputs together and the trial is simulated 2 times to obtain results. The type I error is simulated with the same prior and historical data, with the event rate in the treatment group set to 0.11.
 
 ```{r opcoverall}
 value <- binomial_outcome(p_treatment = 0.08) %>%
-  enrollment_rate(lambda = c(0.3, 1), 
+  enrollment_rate(lambda = c(0.3, 1),
                   time   = 25) %>%
-  study_details(total_sample_size     = 900, 
+  study_details(total_sample_size     = 900,
                 study_period          = 50,
                 interim_look          = c(600, 700, 800),
                 prop_loss_to_followup = 0.10) %>%
-  hypothesis(delta                 = -0.03, 
-             futility_prob         = 0.05, 
-			       prob_accept_ha        = 0.95,
-             expected_success_prob = 0.90, 
-			       alternative           = "less") %>%
-  impute(no_of_impute = 25, 
+  hypothesis(delta                 = 0.11,
+             futility_prob         = 0.05,
+             prob_accept_ha        = 0.95,
+             expected_success_prob = 0.90,
+             alternative           = "less") %>%
+  impute(no_of_impute = 25,
          number_mcmc  = 1000) %>%
-  beta_prior(a0 = 5, 
+  beta_prior(a0 = 5,
              b0 = 5) %>%
-  historical_binomial(y0_treatment      = 5, 
+  historical_binomial(y0_treatment      = 5,
                       N0_treatment      = 55,
                       discount_function = "identity",
-                      y0_control        = NULL, 
-					            N0_control        = NULL,
-                      alpha_max         = 1, 
-					            fix_alpha         = FALSE,
-                      weibull_scale     = 0.135, 
-					            weibull_shape     = 3, 
+                      y0_control        = NULL,
+                      N0_control        = NULL,
+                      alpha_max         = 1,
+                      fix_alpha         = FALSE,
+                      weibull_scale     = 0.135,
+                      weibull_shape     = 3,
                       method            = "fixed") %>%
   simulate(no_of_sim = 2)
 
@@ -242,55 +264,117 @@ str(value)
 
 ## Two-arm trial
 
+In a two-arm trial, `delta` is the margin for the difference in event rates, $\theta_{treatment} - \theta_{control}$, and `alternative` gives the direction of the alternative hypothesis. For `alternative = "greater"`, the hypothesis is
+
+\[
+H_0: \theta_{treatment} - \theta_{control} \leq \delta \qquad H_A: \theta_{treatment} - \theta_{control} > \delta,
+\]
+
+and for `alternative = "less"`, the sign of the margin is reversed,
+
+\[
+H_0: \theta_{treatment} - \theta_{control} \geq -\delta \qquad H_A: \theta_{treatment} - \theta_{control} < -\delta.
+\]
+
+For `alternative = "two-sided"`, the larger of the two posterior probabilities is used. The type I error is simulated on the boundary of the null hypothesis, i.e. with the event rate in the treatment group set to $\theta_{control} + \delta$ for `"greater"` and `"two-sided"`, and to $\theta_{control} - \delta$ for `"less"`.
+
 In this section, we will illustrate how to perform the design of a two-arm trial without incorporating historical data. The example will compute the type 1 error, power, and other outputs for a superiority trial. The study hypothesis is
 
 \[
-H_0: \theta_{treatment} - \theta_{control} \leq 0 \qquad H_A: \theta_{treatment} - \theta_{control} > 0.
+H_0: \theta_{treatment} - \theta_{control} \leq 0 \qquad H_A: \theta_{treatment} - \theta_{control} > 0,
 \]
 
-The binomial events are simulated using an event rate of 0.15 for the treatment group and 0.12 for the control group. The total sample size is 400, with a study length of 30 days. A 15% loss to follow up is assumed. Further, we will illustrate block randomization. The following code simulates a trial 2 times using the piping procedure.
+i.e. `delta = 0` and `alternative = "greater"`.
+
+The binomial events are simulated using an event rate of 0.15 for the treatment group and 0.12 for the control group. The maximum sample size is 400 and the outcome of each subject is observed 30 days after enrollment. A 15% loss to follow-up is assumed. Further, we will illustrate block randomization with a block size of 9, where each block has 4 subjects in the control group and 5 subjects in the treatment group. We'll use the Jeffreys prior, $\mathcal{B}eta(0.5, 0.5)$, in both groups. An improper prior such as $\mathcal{B}eta(0, 0)$ should not be used, since it gives a degenerate posterior for a group with no events. The following code simulates a trial 2 times using the piping procedure.
 
 ```{r twoarmoverall}
-
-value <- binomial_outcome(p_treatment = 0.15, 
+value <- binomial_outcome(p_treatment = 0.15,
                           p_control   = 0.12) %>%
-  study_details(total_sample_size     = 400, 
+  study_details(total_sample_size     = 400,
                 study_period          = 30,
                 interim_look          = 350,
                 prop_loss_to_followup = 0.15) %>%
-  hypothesis(delta                 = 0, 
-             futility_prob         = 0.10, 
-			 prob_accept_ha        = 0.975,
-             expected_success_prob = 1, 
-			 alternative           = "greater") %>%
-  randomize(block_size          = 9, 
+  hypothesis(delta                 = 0,
+             futility_prob         = 0.10,
+             prob_accept_ha        = 0.975,
+             expected_success_prob = 1,
+             alternative           = "greater") %>%
+  randomize(block_size          = 9,
             randomization_ratio = c(4, 5)) %>%
-  impute(no_of_impute = 5, 
+  impute(no_of_impute = 5,
          number_mcmc  = 5000) %>%
-  beta_prior(a0 = 0, 
-             b0 = 0) %>%
+  beta_prior(a0 = 0.5,
+             b0 = 0.5) %>%
   simulate(no_of_sim = 2)
+
+str(value)
+```
+
+Next, we'll illustrate a non-inferiority trial where the event is harmful, e.g., a complication. The treatment is non-inferior if its event rate is at most 0.05 above the event rate in the control group,
+
+\[
+H_0: \theta_{treatment} - \theta_{control} \geq 0.05 \qquad H_A: \theta_{treatment} - \theta_{control} < 0.05.
+\]
+
+Since `alternative = "less"` tests $\theta_{treatment} - \theta_{control} < -\delta$, this hypothesis is specified with `delta = -0.05`. The binomial events are simulated using an event rate of 0.12 in both groups, and the type I error is simulated with an event rate of 0.17 in the treatment group.
+
+```{r twoarmnoninferiority}
+value <- binomial_outcome(p_treatment = 0.12,
+                          p_control   = 0.12) %>%
+  study_details(total_sample_size     = 400,
+                study_period          = 30,
+                interim_look          = 350,
+                prop_loss_to_followup = 0.15) %>%
+  hypothesis(delta                 = -0.05,
+             futility_prob         = 0.10,
+             prob_accept_ha        = 0.95,
+             expected_success_prob = 0.90,
+             alternative           = "less") %>%
+  impute(no_of_impute = 5,
+         number_mcmc  = 5000) %>%
+  simulate(no_of_sim = 2)
+
+# Power at each look and type I error
+value$power
+value$type1_error
 ```
 
 # Analysis
 
-In this section, we will demonstrate how to run an adaptive Bayesian trial using `bayesCT`. A sample dataset is provided in the package. The dataset `binomialdata` contains the results of 300 subjects from a two-arm trial with binomial outcome. The `complete` column indicates whether the outcome was observed, i.e. loss to follow-up.
+In this section, we will demonstrate how to analyze an adaptive Bayesian trial using `bayesCT`. A sample dataset is provided in the package. The dataset `binomialdata` contains the results of 300 subjects from a two-arm trial with binomial outcome. The `complete` column indicates whether the outcome was observed (1) or the subject was lost to follow-up (0). In this dataset, no subject is still in follow-up.
 
 ```{r data}
 data(binomialdata)
 head(binomialdata)
 ```
 
-The minimum input needed to run an adaptive Bayesian trial is the data itself. The `data_binomial` input allows the input of the data. The treatment group (0 for control, 1 for treatment) and outcome input are essential for the analysis. However, if the complete input is not provided, the function assumes the outcome data is complete. A default analysis is carried out below. 
+The minimum input needed to run an adaptive Bayesian trial is the data itself. The `data_binomial` input allows the input of the data. The first three arguments of `data_binomial` are required: the treatment group (0 for control, 1 for treatment), the outcome, and the `complete` indicator. If the outcome was observed for every subject, `complete` should be a vector of 1s, e.g., `complete = rep(1, length(outcome))`. The argument `loss_to_fu` separates the subjects lost to follow-up (1) from the subjects still in follow-up (0) among the subjects without an observed outcome. At an interim analysis, the outcomes of the subjects still in follow-up are imputed, while the subjects lost to follow-up are left out of the predictions. If `loss_to_fu` is not given, the outcomes of all subjects with `complete = 0` are imputed. A default analysis is carried out below. Since `hypothesis` and `impute` are not used, the analysis uses `delta = 0`, `alternative = "greater"`, a probability of accepting the alternative of 0.95, a futility probability of 0.10, an expected success probability of 0.90, and 10 imputations. Since the maximum sample size of each group is not given, the data are analyzed as being at the final sample size, as the message below points out.
 
 ```{r analysisdata}
-input <- data_binomial(treatment = binomialdata$treatment,
-                       outcome   = binomialdata$outcome,
-                       complete  = binomialdata$complete)
+input <- data_binomial(treatment  = binomialdata$treatment,
+                       outcome    = binomialdata$outcome,
+                       complete   = binomialdata$complete,
+                       loss_to_fu = 1 - binomialdata$complete)
 
 out <- input %>%
   analysis(type = "binomial")
+
+# Structure of the analysis output
+str(out)
 ```
+
+The output of `analysis` is a list with the following elements:
+
+* `prob_of_accepting_alternative`, `margin` and `alternative`: the probability of accepting the alternative, `delta` and the alternative used in the analysis.
+* `N_treatment` and `N_control`: the number of subjects with a complete outcome in the treatment and control groups.
+* `N_complete`: the total number of subjects with a complete outcome.
+* `N_enrolled`: the total number of subjects enrolled, including those lost to follow-up.
+* `N_max_treatment` and `N_max_control`: the maximum sample size of each group, which is the number of subjects enrolled in each group when it is not given.
+* `post_prob_accept_alternative`: the posterior probability of the alternative hypothesis.
+* `est_final`: the posterior mean of the difference in event rates.
+* `stop_futility`: 1 if the futility criterion is met, 0 otherwise.
+* `stop_expected_success`: 1 if the expected success criterion is met, 0 otherwise.
 
 We'll now illustrate using piping to carry out the complete analysis. First, we'll assume the following hypothesis:
 
@@ -298,31 +382,61 @@ We'll now illustrate using piping to carry out the complete analysis. First, we'
 H_0:\theta_{treatment} - \theta_{control} \le 0.02 \quad H_A: \theta_{treatment} - \theta_{control} > 0.02
 \]
 
-The delta and alternative used to analyze the trial is 0.02 and "greater" respectively. The probability of accepting the alternative is 0.95, the probability of stopping for futility is 0.05, and the probability of stopping for success is 0.90. We will carry out imputations on subjects loss to follow up. Additionally, we will incorporate historical data on the treatment arm.
+The delta and alternative used to analyze the trial is 0.02 and `"greater"` respectively. The probability of accepting the alternative is 0.95, the probability of stopping for futility is 0.05, and the probability of stopping for success is 0.90. The subjects lost to follow-up are left out of the predictions. Additionally, we will incorporate historical data on the treatment arm, with 12 events in 100 subjects, using the Weibull discount function.
 
 ```{r analysisall}
-out <- data_binomial(treatment = binomialdata$treatment,
-                     outcome   = binomialdata$outcome,
-                     complete  = binomialdata$complete) %>%
-  hypothesis(delta                 = 0.02, 
-             futility_prob         = 0.05, 
-			       prob_accept_ha        = 0.95,
-			       expected_success_prob = 0.90, 
-			       alternative           = "greater") %>%
-  impute(no_of_impute = 50, 
+out <- data_binomial(treatment  = binomialdata$treatment,
+                     outcome    = binomialdata$outcome,
+                     complete   = binomialdata$complete,
+                     loss_to_fu = 1 - binomialdata$complete) %>%
+  hypothesis(delta                 = 0.02,
+             futility_prob         = 0.05,
+             prob_accept_ha        = 0.95,
+             expected_success_prob = 0.90,
+             alternative           = "greater") %>%
+  impute(no_of_impute = 50,
          number_mcmc  = 10000) %>%
-  beta_prior(a0 = 3, 
+  beta_prior(a0 = 3,
              b0 = 3) %>%
-  historical_binomial(y0_treatment      = 12, 
+  historical_binomial(y0_treatment      = 12,
                       N0_treatment      = 100,
-                      y0_control        = NULL, 
-					            N0_control        = NULL,
+                      y0_control        = NULL,
+                      N0_control        = NULL,
                       discount_function = "weibull",
-                      alpha_max         = 1, 
-					            fix_alpha         = FALSE,
-                      weibull_scale     = 0.135, 
-					            weibull_shape     = 3, 
+                      alpha_max         = 1,
+                      fix_alpha         = FALSE,
+                      weibull_scale     = 0.135,
+                      weibull_shape     = 3,
                       method            = "fixed") %>%
+  analysis(type = "binomial")
+
+str(out)
+```
+
+For a one-arm trial, the data contain the treatment group only. Below, we analyze the subjects in the treatment group of `binomialdata` against a performance goal of 0.20, i.e.,
+
+\[
+H_0:\theta_{treatment} \le 0.20 \quad H_A: \theta_{treatment} > 0.20.
+\]
+
+As in the design of a one-arm trial, `delta` is the performance goal itself and must lie between 0 and 1. The output `post_prob_accept_alternative` is the posterior probability that the proportion of events in the treatment group is greater than 0.20, and `est_final` is the posterior mean of the proportion of events in the treatment group.
+
+```{r analysisopc}
+opc_data <- binomialdata[binomialdata$treatment == 1, ]
+
+out <- data_binomial(treatment  = opc_data$treatment,
+                     outcome    = opc_data$outcome,
+                     complete   = opc_data$complete,
+                     loss_to_fu = 1 - opc_data$complete) %>%
+  hypothesis(delta                 = 0.20,
+             futility_prob         = 0.05,
+             prob_accept_ha        = 0.95,
+             expected_success_prob = 0.90,
+             alternative           = "greater") %>%
+  impute(no_of_impute = 50,
+         number_mcmc  = 10000) %>%
+  beta_prior(a0 = 1,
+             b0 = 1) %>%
   analysis(type = "binomial")
 
 str(out)

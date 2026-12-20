@@ -4,7 +4,7 @@
 \alias{data_normal}
 \title{Data file for continuous (normally distributed) data analysis}
 \usage{
-data_normal(treatment, outcome, complete, .data = NULL)
+data_normal(treatment, outcome, complete, .data = NULL, loss_to_fu = NULL)
 }
 \arguments{
 \item{treatment}{vector. Treatment assignment for patients, 1 for treatment
@@ -12,16 +12,23 @@ group and 0 for control group}
 
 \item{outcome}{vector. Normal outcome of the trial.}
 
-\item{complete}{vector. Similar length as treatment and outcome variable, 1
-for complete outcome, 0 for loss to follow up. If complete is not provided,
-the dataset is assumed to be complete.}
+\item{complete}{vector. Same length as treatment and outcome variable, 1
+for complete outcome, 0 for an outcome not observed, as the subject is still
+in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
+to follow-up are assumed to be complete.}
 
 \item{.data}{NULL. Stores the normal data for analysis. Should not be edited
 by the user.}
+
+\item{loss_to_fu}{vector. Same length as treatment and outcome variable, 1
+for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
+out of the predictions, as their outcome will not be observed. Default is
+NULL, meaning no subject is lost to follow-up and the outcomes of all
+subjects who are not complete are imputed.}
 }
 \value{
-a list with treatment, outcome and loss to follow up vector with
-  normal outcome.
+a list with treatment, outcome, complete and loss to follow-up vector
+  with normal outcome.
 }
 \description{
 Wrapper function for data file in normal analysis.

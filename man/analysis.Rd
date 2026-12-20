@@ -15,16 +15,16 @@ analysis(
 \arguments{
 \item{input}{list. Input function for all the analysis.}
 
-\item{type}{character. Type of analysis to be ran (binomial (default),
-normal. etc.).}
+\item{type}{character. Type of analysis to be ran, either
+\code{"binomial"} (default) or \code{"normal"}.}
 
 \item{N_max_treatment}{integer. Maximum allowable sample size for the
 treatment arm (including the currently enrolled subjects). Default is NULL,
-meaning we are already at the final analysis.}
+meaning the enrollment of the arm is complete.}
 
 \item{N_max_control}{integer. Maximum allowable sample size for the control
 arm (including the currently enrolled subjects). Default is NULL, meaning
-we are already at the final analysis.}
+the enrollment of the arm is complete.}
 
 \item{.data}{NULL. Stores the binomial data for analysis. Should not be
 edited by user.}
@@ -41,11 +41,11 @@ A list with results of the analysis of Bayesian trial.
   \item{\code{alternative}}{
     character. The input parameter of alternative hypothesis.}
   \item{\code{N_treatment}}{
-    scalar. The number of patients enrolled in the experimental group for
-    each simulation.}
+    scalar. The number of patients in the experimental group with a complete
+    outcome.}
   \item{\code{N_control}}{
-    scalar. The number of patients enrolled in the control group for
-    each simulation.}
+    scalar. The number of patients in the control group with a complete
+    outcome.}
   \item{\code{N_enrolled}}{
     vector. The number of patients enrolled in the trial (sum of control
     and experimental group for each simulation.)}
@@ -59,11 +59,11 @@ A list with results of the analysis of Bayesian trial.
     scalar. The final estimate of the difference in posterior estimate of
     treatment and posterior estimate of the control group.}
   \item{\code{stop_futility}}{
-    scalar. Did the trial stop for futility during imputation of patients
-    who had loss to follow up? 1 for yes and 0 for no.}
+    scalar. Did the trial stop for futility at the interim analysis? 1 for yes
+    and 0 for no.}
   \item{\code{stop_expected_success}}{
-    scalar. Did the trial stop for early success during imputation of patients
-    who had loss to follow up? 1 for yes and 0 for no.}
+    scalar. Did the trial stop for expected success at the interim analysis? 1
+    for yes and 0 for no.}
 }
 }
 \description{

@@ -3,14 +3,14 @@
 #' @description Wrapper function to analyze Bayesian trials.
 #'
 #' @param input list. Input function for all the analysis.
-#' @param type character. Type of analysis to be ran (binomial (default),
-#'   normal. etc.).
+#' @param type character. Type of analysis to be ran, either
+#'   \code{"binomial"} (default) or \code{"normal"}.
 #' @param N_max_treatment integer. Maximum allowable sample size for the
 #'   treatment arm (including the currently enrolled subjects). Default is NULL,
-#'   meaning we are already at the final analysis.
+#'   meaning the enrollment of the arm is complete.
 #' @param N_max_control integer. Maximum allowable sample size for the control
 #'   arm (including the currently enrolled subjects). Default is NULL, meaning
-#'   we are already at the final analysis.
+#'   the enrollment of the arm is complete.
 #' @param .data NULL. Stores the binomial data for analysis. Should not be
 #'   edited by user.
 #'
@@ -25,11 +25,11 @@
 #'   \item{\code{alternative}}{
 #'     character. The input parameter of alternative hypothesis.}
 #'   \item{\code{N_treatment}}{
-#'     scalar. The number of patients enrolled in the experimental group for
-#'     each simulation.}
+#'     scalar. The number of patients in the experimental group with a complete
+#'     outcome.}
 #'   \item{\code{N_control}}{
-#'     scalar. The number of patients enrolled in the control group for
-#'     each simulation.}
+#'     scalar. The number of patients in the control group with a complete
+#'     outcome.}
 #'   \item{\code{N_enrolled}}{
 #'     vector. The number of patients enrolled in the trial (sum of control
 #'     and experimental group for each simulation.)}
@@ -43,16 +43,16 @@
 #'     scalar. The final estimate of the difference in posterior estimate of
 #'     treatment and posterior estimate of the control group.}
 #'   \item{\code{stop_futility}}{
-#'     scalar. Did the trial stop for futility during imputation of patients
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     scalar. Did the trial stop for futility at the interim analysis? 1 for yes
+#'     and 0 for no.}
 #'   \item{\code{stop_expected_success}}{
-#'     scalar. Did the trial stop for early success during imputation of patients
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     scalar. Did the trial stop for expected success at the interim analysis? 1
+#'     for yes and 0 for no.}
 #' }
 #'
 #' @importFrom stats rbinom glm rnorm lm runif
 #' @importFrom dplyr mutate filter group_by bind_rows select n bind_cols
-#' @importFrom bayesDP bdpbinomial bdpnormal bdpsurvival
+#' @importFrom bayesDP bdpbinomial bdpnormal
 #'
 #' @export analysis
 
@@ -68,7 +68,7 @@ analysis <- function(input,
   } else if (type == "normal") {
     input <- c(input, "N_max_treatment" = N_max_treatment, "N_max_control" = N_max_control)
     do.call(normal_analysis, input)
-  } else if (type == "survival") {
-    do.call(survival_analysis, input)
+  } else {
+    stop("type must be \"binomial\" or \"normal\"!")
   }
 }

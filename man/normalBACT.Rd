@@ -62,7 +62,7 @@ treatment group.}
 group.}
 
 \item{N0_control}{scalar. Number of observations of the historical control
-group.}
+group. The historical control data are not used in a one-arm design.}
 
 \item{N_total}{scalar. Total sample size.}
 
@@ -74,7 +74,9 @@ change. Must be same length as lambda. See \code{\link{enrollment}} for
 more details.}
 
 \item{interim_look}{vector. Sample size for each interim look. Note: the
-maximum sample size should not be included.}
+maximum sample size should not be included. A look is skipped, with a
+warning, if an arm has too few subjects with complete data to fit the model
+(none for binomial and fewer than two for normal outcomes).}
 
 \item{EndofStudy}{scalar. Length of the study.}
 
@@ -96,13 +98,15 @@ the discount weight. Default value is \code{"identity"}. See
 
 \item{alternative}{character. The string specifying the alternative
 hypothesis, must be one of \code{"greater"} (default), \code{"less"} or
-\code{"two.sided"}.}
+\code{"two-sided"}.}
 
 \item{prop_loss_to_followup}{scalar. Overall proportion of subjects lost to
 follow-up.}
 
-\item{h0}{scalar. Threshold for comparing two mean values. Default is
-\code{h0 = 0}.}
+\item{h0}{scalar. Threshold for the hypothesis test. In a two-arm trial, the
+margin for the difference in means between treatment and control. In a
+single-arm trial, the absolute benchmark (performance goal) for the
+treatment mean. Default is \code{h0 = 0}.}
 
 \item{futility_prob}{scalar. Probability of stopping early for futility.}
 
@@ -141,11 +145,11 @@ historical control group. Not used when \code{discount_function =
 "identity"}.}
 
 \item{method}{character. Analysis method with respect to estimation of the
-weight parameter alpha. Default method \code{"mc"} estimates alpha for each
-Monte Carlo iteration. Alternate value \code{"fixed"} estimates alpha once
-and holds it fixed throughout the analysis.  See the the
-\code{\link[bayesDP]{bdpsurvival}} vignette \cr
-\code{vignette("bdpsurvival-vignette", package="bayesDP")} for more
+weight parameter alpha. Default method \code{"fixed"} estimates alpha once
+and holds it fixed throughout the analysis. Alternate value \code{"mc"}
+estimates alpha for each Monte Carlo iteration. See the
+\code{\link[bayesDP]{bdpnormal}} vignette \cr
+\code{vignette("bdpnormal-vignette", package="bayesDP")} for more
 details.}
 }
 \value{
@@ -174,11 +178,11 @@ A list of output for a single trial simulation:
   \item{\code{interim_look}}{
     vector. The sample size for each interim look.}
   \item{\code{N_treatment}}{
-    scalar. The number of patients enrolled in the experimental group for
-    each simulation.}
+    scalar. The number of patients in the experimental group who completed
+    the trial and had no loss to follow-up.}
   \item{\code{N_control}}{
-    scalar. The number of patients enrolled in the control group for
-    each simulation.}
+    scalar. The number of patients in the control group who completed the
+    trial and had no loss to follow-up.}
   \item{\code{N_enrolled}}{
     vector. The number of patients enrolled in the trial (sum of control
     and experimental group for each simulation).}
@@ -192,14 +196,15 @@ A list of output for a single trial simulation:
     scalar. The final estimate of the difference in posterior estimate of
     treatment and posterior estimate of the control group.}
   \item{\code{stop_futility}}{
-    scalar. Did the trial stop for futility during imputation of patient
-    who had loss to follow up? 1 for yes and 0 for no.}
+    scalar. Did the trial stop for futility at an interim look? 1 for yes
+    and 0 for no.}
   \item{\code{stop_expected_success}}{
-    scalar. Did the trial stop for early success during imputation of patient
-    who had loss to follow up? 1 for yes and 0 for no.}
+    scalar. Did the trial stop for expected success at an interim look? 1 for
+    yes and 0 for no.}
   \item{\code{est_interim}}{
     scalar. The interim estimate of the difference in posterior estimate of
-    treatment and posterior estimate of the control group.}
+    treatment and posterior estimate of the control group, or NA if all
+    interim looks are skipped.}
 }
 }
 \description{

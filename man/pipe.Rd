@@ -6,6 +6,9 @@
 \usage{
 lhs \%>\% rhs
 }
+\value{
+The result of calling \code{rhs(lhs)}.
+}
 \description{
 Pipe operator
 }

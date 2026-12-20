@@ -9,3 +9,7 @@
 ^CONDUCT.md
 ^README\.Rmd$
 ^LICENSE\.md$
+^cran-comments\.md$
+^\.claude$
+^\.superpowers$
+^vignettes/.*\.(R|html)$

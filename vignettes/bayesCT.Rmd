@@ -1,12 +1,12 @@
 ---
 title: "bayesCT: An R package for Simulation in Adaptive Bayesian Clinical Trials"
 author: "Thevaa Chandereng, Donald Musgrove, Graeme L. Hickey"
-output: 
-  github_document:
+output:
+  rmarkdown::html_vignette:
     toc: true
     fig_width: 10.08
     fig_height: 6
-  rmarkdown::html_vignette:
+  github_document:
     toc: true
     fig_width: 10.08
     fig_height: 6
@@ -16,18 +16,17 @@ vignette: >
   %\VignetteIndexEntry{Bayesian Adaptive Trials}
   %\VignetteEncoding{UTF-8}
   %\VignetteEngine{knitr::rmarkdown}
-editor_options: 
+editor_options:
   chunk_output_type: console
----  
-  
+---
+
 ```{r setup, echo=FALSE, results="hide"}
-knitr::opts_chunk$set(
-  echo = FALSE,
-  collapse = TRUE,
-  comment = "#>"
-)
+knitr::opts_chunk$set(comment = "#>", collapse = TRUE)
 suppressWarnings(RNGversion("3.5.0"))
 set.seed(43232)
+```
+
+```{r, echo=FALSE, message=FALSE}
 library(bayesCT)
 ```
 
@@ -44,85 +43,247 @@ Adaptive Bayesian trials provide added flexibility compared to conventional freq
 
 A fundamental requirement of an adaptive trial is the *a priori* and interim evaluation of the operating characteristics, e.g., power and type 1 error. In adaptive trials, these operating characteristics generally do not have closed-form solutions; hence, simulation approaches are required. Simulation of adaptive Bayesian trial designs have historically been substantially more complex compared to frequentist approaches. This package removes this complexity obstacle and allows for simulation of adaptive Bayesian trials under a range of designs and outcome types.
 
-`bayesCT` is an R package for the simulation and analysis of adaptive Bayesian randomized controlled trials under a range of trial designs and outcome types. Currently, it supports continuous-valued and binary outcome data types, with time-to-event data following soon. The package permits interim analyses of early stopping for futility or success and allows the (optional) incorporation of historical data. Please note this package is still under development. 
+`bayesCT` is an R package for the simulation and analysis of adaptive Bayesian clinical trials. It supports one-arm trials, where the treatment group is compared with a performance goal, and two-arm trials, where the treatment group is compared with a control group, for binary and continuous outcomes. For time-to-event outcomes, adaptive designs are available in the [goldilocks](https://CRAN.R-project.org/package=goldilocks) package. Of the features listed above, `bayesCT` covers the first two: the (optional) incorporation of historical data and interim analyses for stopping early for success or futility. A trial has a single treatment arm and the randomization ratio is fixed throughout the trial. Please note this package is still under development.
+
+This vignette describes the parts of a trial design that are common to all outcome types: recruitment, randomization, historical data, the hypotheses, and the rules for stopping early. Each outcome type is covered in its own vignette:
+
+- Binomial outcomes: `vignette("binomial", package = "bayesCT")`
+- Continuous outcomes: `vignette("normal", package = "bayesCT")`
+- Linear regression model, for continuous outcomes adjusted for covariates with the `bdplm()` function of `bayesDP`: `vignette("linear-model", package = "bayesCT")`
 
 If after reading through this vignette you have questions or problems using `bayesCT`, please post issues at https://github.com/thevaachandereng/bayesCT/issues. This will notify the package maintainers and we can work to address the issue(s). Please note that comments and questions should **not** be emailed directly to the package authors.
 
 # Recruitment
 
-An importance aspect of clinical trials is the rate at which subjects are recruited into the trial. In `bayesCT`, the subject recruitment rate is assumed to follow a Poisson process. We assume trial recruitment to be an independent process, thus the ["memoryless property"](https://en.wikipedia.org/wiki/Memorylessness) modelling of subject recruitment is used. Since the subject recruitment rate can vary over time, we can account for differential rates over time. That is, we are not restricted to a homogeneous Poisson process. 
+An important aspect of clinical trials is the rate at which subjects are recruited into the trial. In `bayesCT`, subject recruitment is simulated one day at a time: the number of subjects enrolled on each day is drawn from a Poisson distribution, independently of the other days. Since the subject recruitment rate can vary over time, the Poisson rate can change at pre-specified times. That is, we are not restricted to a homogeneous Poisson process.
 
-The `enrollment()` function is used to specify subject enrollment into the trial. The function assumes a piecewise stationary Poisson process. Using this processes gives the ability to specify different enrollment rates, i.e. the Poisson rates, at different time intervals. The first trial enrollment is assumed to occur at time zero. 
+The `enrollment()` function is used to simulate subject enrollment into the trial. It takes the Poisson rates (`param`), i.e. the expected number of subjects enrolled per day, the total sample size (`N_total`), and the knots (`time`) at which the rate changes. With rates $\lambda_1, \ldots, \lambda_K$ and knots $\tau_1 < \cdots < \tau_{K-1}$, day $d = 1, 2, \ldots$ uses the first rate $\lambda_k$ for which $d \leq \tau_k$, and the last rate $\lambda_K$ after the last knot. Days are added until `N_total` subjects have enrolled. The enrollment times are then shifted so that the first subject is enrolled at time zero. The times are whole days, and several subjects can be enrolled on the same day. Note that the knots are counted from the first day of the enrollment process, not from the enrollment of the first subject.
 
-To illustrate, suppose we use a piecewise function to specify the change in enrollment rate over time:
+To illustrate, suppose the enrollment rate is 0.3, 0.7, 0.9 and 1.2 subjects per day, with knots at 5, 10 and 15 days. Following the rule above, the rate used on day $d$ is
 
 \[
-\lambda = \left\{
+\lambda_d = \left\{
 \begin{array}{ll}
-      0.3 & \text{time} \in [0, 5) \\
-      0.7 & \text{time} \in [5, 10) \\
-      0.9 & \text{time} \in [10, 15) \\
-      1.2 & \text{time} \in [15, \infty) \\
-\end{array} 
+      0.3 & d = 1, \ldots, 5 \\
+      0.7 & d = 6, \ldots, 10 \\
+      0.9 & d = 11, \ldots, 15 \\
+      1.2 & d \geq 16 \\
+\end{array}
 \right.
 \]
 
-Then, to simulate individual patient enrollment dates with a sample size (`N_total`) of 50, we use
+That is, each rate is used up to and including the day of its knot. Then, to simulate individual patient enrollment dates with a sample size (`N_total`) of 50, we use
 
-```{r, echo=TRUE}
-enrollment(param = c(0.3, 0.7, 0.9, 1.2), N_total = 50, time = c(5, 10, 15))
+```{r enrollment}
+enrollment(param   = c(0.3, 0.7, 0.9, 1.2),
+           N_total = 50,
+           time    = c(5, 10, 15))
 ```
+
+In a trial design, the enrollment rates and knots are specified with the `enrollment_rate()` wrapper function (`lambda` and `time`). The default is a constant rate of 0.3 subjects per day.
 
 # Randomization scheme
 
-Following recruitment, the desired randomization allocation of the trial subjects must be specified. Complete randomization may not always be ideal due to the chance of drawing a large block of a single treatment arm, potentially impacting the time to enrollment completion. Therefore, a block randomization allocation may be preferable. 
+Following recruitment, the subjects in a two-arm trial must be allocated to the control or treatment arm. In a one-arm trial, every subject receives the treatment and there is no randomization. Complete randomization, where each subject is allocated independently, may not always be ideal due to the chance of drawing a large block of a single treatment arm, potentially impacting the time to enrollment completion. Therefore, `bayesCT` uses block randomization: within each block, the number of subjects in each arm follows the randomization ratio exactly, and the order of the assignments within the block is random.
 
-In `bayeCT`, the block randomization allocation specification allows for different randomization ratios, but they must be given in integer form. Additionally, the block size should be an integer that is divisible by the sum of the randomization allocation. For example,
+In `bayesCT`, the block randomization allocation specification allows for different randomization ratios, but they must be given in integer form, in the order control to treatment. Additionally, the block size must be a multiple of the sum of the randomization allocation, so that each block holds the exact ratio. For example,
 
-```{r, eval=FALSE, echo=TRUE}
-randomization(N_total = 140, block = 7, allocation = c(2, 1))
+```{r randomizationerror, eval=FALSE}
+randomization(N_total    = 140,
+              block      = 7,
+              allocation = c(2, 1))
 ```
 
-will not work (and will return an error) because the sum of the allocation is not a multiple of the block, i.e. $2 + 1 = 3$ is not a multiple of $7$. Changing the block size to 6 will work:
+will not work (and will return an error) because the block size of 7 is not a multiple of the sum of the allocation, i.e. $2 + 1 = 3$. Changing the block size to 6 will work:
 
-```{r, eval=TRUE, echo=TRUE}
-randomization(N_total = 140, block = 6, allocation = c(2, 1))
+```{r randomization}
+randomization(N_total    = 140,
+              block      = 6,
+              allocation = c(2, 1))
 ```
 
-In the code above, the total sample size is 140, the block size is 6 and the randomization ratio is 2:1 for control to treatment. Since $2 + 1 = 3$ is a multiple of the block size of 6, this allocation is valid.
+In the code above, the total sample size is 140, the block size is 6 and the randomization ratio is 2:1 for control (0) to treatment (1). Since the block size of 6 is a multiple of $2 + 1 = 3$, this allocation is valid, and each block assigns 4 subjects to control and 2 subjects to treatment. When the total sample size is not a multiple of the block size, as here, the last subjects are assigned from part of one more block, so the arm sizes can differ slightly from the exact ratio.
 
-Complete randomization can be performed by setting the block size equal to the total sample size:
- 
-```{r, eval=TRUE, echo=TRUE}
-randomization(N_total = 120, block = 120, allocation = c(2, 1))
+Setting the block size equal to the total sample size gives a single block for the whole trial:
+
+```{r randomizationsingleblock}
+allocation <- randomization(N_total    = 120,
+                            block      = 120,
+                            allocation = c(2, 1))
+
+# Number of subjects in each arm
+table(allocation)
 ```
+
+Exactly 80 subjects are assigned to control and 40 subjects to treatment, in a random order. Note that this is not complete randomization, where the number of subjects in each arm would vary from trial to trial. A vector of block sizes, e.g. `block = c(3, 9, 6)`, can also be given, in which case the block sizes are used in turn. In a trial design, the block size and randomization ratio are specified with the `randomize()` wrapper function (`block_size` and `randomization_ratio`). The default is a block size of 2 with a 1:1 ratio.
 
 # Incorporation of historical data
 
 The Bayesian attitude is to use all available data to address the scientific question under consideration. Most clinical trials are not conducted in a vacuum. Often, pilot studies are conducted in small sample sizes to obtain an estimate of parameters for a clinical trial, e.g., clinically relevant effect size, sample size determination, recruitment rates, etc. Besides pilot studies, the control and/or treatment are usually studied in early phase lab or bench settings. However, clinical trialists need to carefully consider the inclusion and exclusion criteria of historical data in a trial. The R package `bayesDP` is used as a computational engine for incorporating historical data into a trial design.
 
+`bayesDP` implements the discount prior approach. The historical data are first compared with the current data, and the weight given to the historical data, $\hat{\alpha}$, is computed from this comparison with a discount function, so that historical data that are similar to the current data receive more weight. The weight is at most `alpha_max` (default 1). The discount function can be `"identity"` (default), `"weibull"` or `"scaledweibull"`, and setting `fix_alpha = TRUE` fixes the weight at `alpha_max` instead. With `method = "fixed"` (the default in `bayesCT`), $\hat{\alpha}$ is estimated once for each posterior; with `method = "mc"`, it is estimated for each Monte Carlo draw.
+
+Historical data are specified with the `historical_binomial()` and `historical_normal()` wrapper functions, for the treatment arm, the control arm or both. In a one-arm trial, only historical data for the treatment arm are used, and historical data for the control arm are left out with a warning. The historical data are used in every posterior that `bayesCT` computes: at each interim look, in the imputations used for stopping early, and at the final analysis.
+
 The vignettes presented in the `bayesDP` package are a rich resource for understanding the discount function approach and its implementation. Interested readers can refer to the vignettes available at [https://CRAN.R-project.org/package=bayesDP](https://CRAN.R-project.org/package=bayesDP).
+
+# Hypotheses
+
+The hypothesis of a trial is specified with the `hypothesis()` wrapper function. The input `delta` sets the value $\delta$ in the hypotheses below, `alternative` sets the direction of the alternative hypothesis (`"greater"` (default), `"less"` or `"two-sided"`), and `prob_accept_ha` sets the probability $\gamma$ needed to accept the alternative hypothesis. At the final analysis, the trial is successful if
+
+\[
+Pr(H_A \mid y, y_0) > \gamma,
+\]
+
+where $y$ and $y_0$ are the current and historical data, respectively. The default is $\gamma = 0.95$. The meaning of $\delta$ depends on whether the trial has one arm or two arms.
+
+## One-arm trial
+
+In a one-arm (objective performance criterion) trial, there is no control group and $\delta$ is the performance goal itself, i.e. a fixed value that the treatment group is compared with. It does not depend on the parameters used to simulate the data. Let $\theta$ denote the parameter of the treatment group: the event rate for binomial outcomes and the mean for normal outcomes. With `alternative = "greater"`, the hypotheses are
+
+\[
+H_0: \theta \leq \delta \qquad H_A: \theta > \delta,
+\]
+
+and with `alternative = "less"`, the hypotheses are
+
+\[
+H_0: \theta \geq \delta \qquad H_A: \theta < \delta.
+\]
+
+With `alternative = "two-sided"`, the posterior probability of the alternative is the larger of $Pr(\theta > \delta \mid y, y_0)$ and $Pr(\theta < \delta \mid y, y_0)$. For binomial outcomes, $\delta$ must be between 0 and 1.
+
+## Two-arm trial
+
+In a two-arm trial, $\delta$ is the margin for the treatment effect $\theta_T - \theta_C$, where $\theta_T$ and $\theta_C$ are the parameters of the treatment and control groups, respectively. The treatment effect is the difference in event rates for binomial outcomes and the difference in means for normal outcomes. With `alternative = "greater"`, the hypotheses are
+
+\[
+H_0: \theta_T - \theta_C \leq \delta \qquad H_A: \theta_T - \theta_C > \delta,
+\]
+
+and with `alternative = "less"`, the sign of the margin is reversed:
+
+\[
+H_0: \theta_T - \theta_C \geq -\delta \qquad H_A: \theta_T - \theta_C < -\delta.
+\]
+
+With `alternative = "two-sided"`, the posterior probability of the alternative is the larger of $Pr(\theta_T - \theta_C > \delta \mid y, y_0)$ and $Pr(\theta_T - \theta_C < -\delta \mid y, y_0)$.
+
+A superiority trial uses $\delta = 0$. In a non-inferiority trial, the margin is negative. For example, if a higher event rate is better, `delta = -0.10` with `alternative = "greater"` tests whether the event rate of the treatment group is less than 0.10 below the event rate of the control group.
+
+Since the two-sided rule accepts the alternative when either of the one-sided posterior probabilities exceeds $\gamma$, its type 1 error is roughly the sum of the type 1 errors of the two one-sided rules. For the same overall type 1 error, a two-sided trial therefore needs a larger $\gamma$, e.g. 0.975 instead of 0.95.
 
 # Early stopping for futility or expected success
 
-With adaptive Bayesian trials, the trial can be stopped early for success or futility. In `bayesCT`, early success is achieved if the "probability of success" exceeds a pre-specified threshold. Likewise, futility occurs if the "probability of futility" is below a pre-specified threshold. In both cases, the probabilities are computed by imputing subjects that may be loss to follow-up or have not yet achieved the follow-up. However, final posterior estimation uses complete data only. 
+With adaptive Bayesian trials, the trial can be stopped early for success or futility. In `bayesCT`, the interim looks are specified with `interim_look` in the `study_details()` wrapper function, as the number of subjects enrolled at each look. The final look is at the total sample size. The decision to stop early is based on the predictive probability of success, which is computed by imputing the outcomes that have not been observed yet. The imputed outcomes are only used for the decision to stop; the final analysis uses the observed data only.
+
+## Interim looks
+
+An interim look is carried out on the day the subject given in `interim_look` is enrolled. At each interim look, the following steps are carried out:
+
+1. The posterior distribution is computed from the data available at the look, together with the historical data, if any. The data available are the outcomes of the enrolled subjects who have completed follow-up, i.e. who were enrolled more than `study_period` days before the look and are not lost to follow-up. If an arm has no such subjects (fewer than two for normal outcomes), the look is skipped with a warning.
+2. A sample of `no_of_impute` draws is taken from the `number_mcmc` posterior draws of the model parameters. For each draw:
+    - The outcomes of the enrolled subjects that have not been observed yet are imputed from the draw. These are the subjects still in follow-up. The posterior probability of the alternative is then computed for the enrolled subjects, and the imputation is counted as a success if it exceeds $\gamma$.
+    - In addition, the outcomes of the subjects not yet enrolled, up to the total sample size, are simulated from the same draw. The posterior probability of the alternative is computed for all subjects, and the imputation is counted as a success if it exceeds $\gamma$.
+    - Subjects lost to follow-up are left out of both, since the final analysis excludes them.
+3. Across the `no_of_impute` draws, the proportion of successes for the enrolled subjects estimates the predictive probability of success if enrollment stops now and the enrolled subjects complete follow-up. The proportion of successes for all subjects estimates the predictive probability of success if the trial continues to the total sample size.
+4. The trial stops for expected success if the first predictive probability exceeds `expected_success_prob`. Otherwise, the trial stops for futility if the second predictive probability is below `futility_prob`. Otherwise, the trial continues to the next look.
+
+When the trial stops early, or at the final look, the final analysis uses the observed outcomes of all subjects enrolled up to that look, after their follow-up is complete. Subjects lost to follow-up are excluded. The trial is successful if $Pr(H_A \mid y, y_0) > \gamma$, so a trial that stops early for expected success can still fail at the final analysis.
+
+The number of imputations and posterior draws are specified with the `impute()` wrapper function (`no_of_impute` and `number_mcmc`); `no_of_impute` must not be greater than `number_mcmc`. Since the predictive probabilities are proportions out of `no_of_impute` imputations, a small number of imputations makes the stopping rules coarse. For example, with 10 imputations and `futility_prob = 0.05`, the trial only stops for futility if none of the 10 imputations is a success.
 
 ## Expected success
 
-The probability of stopping early for success is specified as
+The probability of stopping early for expected success is the predictive probability of success at the current sample size $n$,
 
 \[
-Pr(\theta_T - \theta_C > \delta| y, y_0),
+PP_n = Pr\left\{ Pr(H_A \mid y_n, y_0) > \gamma \mid y, y_0 \right\},
 \]
 
-where $\theta_T$ and $\theta_C$ are the posterior means of the treatment and control groups, respectively, $\delta$ is the difference margin (important in non-inferiority design), $y$ and $y_0$ are the current and historical data, respectively. Letting $\Delta$ denote a pre-specified success criteria, if this probability exceeds $\Delta$, the trial will stop enrollment early for expected success. The default success probability is 0.90. If stopping early for success is not desired, the probability can be set to 1.
+where $y$ are the data observed at the look and $y_n$ are the outcomes of the $n$ enrolled subjects after follow-up, without the subjects lost to follow-up and with the outcomes not observed yet imputed from the posterior. Letting $\Delta$ denote a pre-specified success criterion (`expected_success_prob`), if $PP_n$ exceeds $\Delta$, the trial will stop enrollment early for expected success, and the enrolled subjects are followed up for the final analysis. The default success probability is 0.90. If stopping early for success is not desired, the probability can be set to 1.
 
 ## Futility
 
-The probability of stopping for futility is specified as
+The probability used for stopping for futility is the predictive probability of success at the total sample size $N$,
 
 \[
-Pr(\theta_T - \theta_C > \delta| y, y_0).
+PP_N = Pr\left\{ Pr(H_A \mid y_N, y_0) > \gamma \mid y, y_0 \right\},
 \]
 
-Letting $\omega$ denote a pre-specified futility criteria, if this probability is below $\omega$, the trial will stop enrollment for futility. The default futility rate is set to 0.10. If stopping early for futility is not desired, the probability can be set to 0.
+where $y_N$ are the outcomes of all $N$ subjects, including the subjects not yet enrolled and without the subjects lost to follow-up. Letting $\omega$ denote a pre-specified futility criterion (`futility_prob`), if $PP_N$ is below $\omega$, the trial will stop enrollment for futility. The default futility probability in `hypothesis()` is 0.05. If stopping early for futility is not desired, the probability can be set to 0.
+
+# Type 1 error and power
+
+The operating characteristics of a design are estimated with the `simulate()` function, which is used as the terminal end of the pipe. It simulates `no_of_sim` trials with the parameters as specified, which are used for the power, and `no_of_sim` trials at the boundary of the null hypothesis, which are used for the type 1 error. The null trials keep everything else in the design the same, including $\delta$, the alternative, the prior and the historical data. Only the true parameter of the treatment group is changed:
+
+- In a one-arm trial, `p_treatment` (binomial) or `mu_treatment` (normal) is set to $\delta$.
+- In a two-arm trial, the treatment parameter is set so that the treatment effect equals $\delta$, or $-\delta$ for `alternative = "less"`. That is, `p_treatment` is set to `p_control` $+ \delta$ (binomial) and `mu_treatment` to `mu_control` $+ \delta$ (normal), with $-\delta$ in place of $\delta$ for `alternative = "less"`.
+
+The type 1 error (`type1_error`) is the proportion of null trials that do not stop for futility and whose final posterior probability of the alternative exceeds $\gamma$, the same rule as the power summed over all looks. The power (`power`) is given at each look, as the cumulative proportion of trials that stopped for expected success at or before that look and whose final posterior probability of the alternative exceeds $\gamma$. At the final look, the trials that reached the total sample size with a final posterior probability of the alternative above $\gamma$ are added. Trials that stop for futility therefore do not count towards the power. For each trial simulated under the specified parameters, the output also includes the final posterior mean (`est_final`), the final posterior probability of the alternative (`post_prob_accept_alternative`), the number of subjects enrolled (`N_enrolled`), and whether the trial stopped early for expected success (`stop_expect_success`) or futility (`stop_futility`).
+
+The wrapper functions pass the design along the pipe through their `.data` input. Therefore, every other input of a wrapper function should be given by name when it is used in a pipe, as in the examples below.
+
+In the one-arm example below, binomial events are simulated using an event rate of 0.08, and the performance goal is 0.11 with `alternative = "less"`, i.e.
+
+\[
+H_0: \theta \geq 0.11 \qquad H_A: \theta < 0.11.
+\]
+
+The total sample size is 300 with a study length of 50 days, a 10% loss to follow-up, and an interim look at the enrollment of the 200-th subject. The null trials are simulated using an event rate of 0.11. (**Note:** for the purpose of generating the vignette quickly, we reduce the number of simulations to 2, you should use a much larger value, e.g., 10,000.) The inputs were chosen for illustration purposes only.
+
+```{r opcminimum}
+value <- binomial_outcome(p_treatment = 0.08) %>%
+  study_details(total_sample_size     = 300,
+                study_period          = 50,
+                interim_look          = 200,
+                prop_loss_to_followup = 0.10) %>%
+  hypothesis(delta                 = 0.11,
+             futility_prob         = 0.05,
+             prob_accept_ha        = 0.95,
+             expected_success_prob = 0.90,
+             alternative           = "less") %>%
+  impute(no_of_impute = 5,
+         number_mcmc  = 1000)
+
+# Simulate 2 trials
+output <- value %>%
+  simulate(no_of_sim = 2)
+
+# Power at each look and type 1 error
+output$power
+output$type1_error
+```
+
+In the two-arm example below, the event is a response, so a higher event rate is better. The event rate is 0.30 in both the treatment and control groups, and the treatment is tested for non-inferiority with a margin of 0.10, i.e.
+
+\[
+H_0: \theta_T - \theta_C \leq -0.10 \qquad H_A: \theta_T - \theta_C > -0.10.
+\]
+
+The null trials are simulated using an event rate of $0.30 - 0.10 = 0.20$ in the treatment group.
+
+```{r twoarmminimum}
+value <- binomial_outcome(p_treatment = 0.30,
+                          p_control   = 0.30) %>%
+  study_details(total_sample_size     = 300,
+                study_period          = 50,
+                interim_look          = 200,
+                prop_loss_to_followup = 0.10) %>%
+  hypothesis(delta                 = -0.10,
+             futility_prob         = 0.05,
+             prob_accept_ha        = 0.95,
+             expected_success_prob = 0.90,
+             alternative           = "greater") %>%
+  randomize(block_size          = 2,
+            randomization_ratio = c(1, 1)) %>%
+  impute(no_of_impute = 5,
+         number_mcmc  = 1000)
+
+# Simulate 2 trials
+output <- value %>%
+  simulate(no_of_sim = 2)
+
+# Structure of the simulation output
+str(output)
+```

@@ -11,3 +11,13 @@ test_that("The enrollment is", {
   expect_warning(enrollment(10, 100, 25))
   expect_error(enrollment(0, 100))
 })
+
+context("")
+test_that("The enrollment rate changes on the day after the knot", {
+  set.seed(300)
+  # Days 1 and 2 use the first rate and day 3 the second rate
+  subjects <- as.numeric(table(enrollment(param = c(10, 1000), N_total = 500, time = 2)))
+  expect_equal(length(subjects), 3)
+  expect_lt(max(subjects[1:2]), 50)
+  expect_gt(subjects[3], 400)
+})

@@ -18,7 +18,7 @@
 #' @param sd0_control scalar. Standard deviation of the historical control
 #'   group.
 #' @param N0_control scalar. Number of observations of the historical control
-#'   group.
+#'   group. The historical control data are not used in a one-arm design.
 #' @param N_total scalar. Total sample size.
 #' @param lambda vector. Enrollment rates across simulated enrollment times. See
 #'   \code{\link{enrollment}} for more details.
@@ -26,7 +26,9 @@
 #'   change. Must be same length as lambda. See \code{\link{enrollment}} for
 #'   more details.
 #' @param interim_look vector. Sample size for each interim look. Note: the
-#'   maximum sample size should not be included.
+#'   maximum sample size should not be included. A look is skipped, with a
+#'   warning, if an arm has too few subjects with complete data to fit the model
+#'   (none for binomial and fewer than two for normal outcomes).
 #' @param EndofStudy scalar. Length of the study.
 #' @param block scalar. Block size for generating the randomization schedule.
 #' @param rand_ratio vector. Randomization allocation for the ratio of control
@@ -43,11 +45,13 @@
 #'   \code{\link[bayesDP]{bdpnormal}} for more details.
 #' @param alternative character. The string specifying the alternative
 #'   hypothesis, must be one of \code{"greater"} (default), \code{"less"} or
-#'   \code{"two.sided"}.
+#'   \code{"two-sided"}.
 #' @param prop_loss_to_followup scalar. Overall proportion of subjects lost to
 #'   follow-up.
-#' @param h0 scalar. Threshold for comparing two mean values. Default is
-#'   \code{h0 = 0}.
+#' @param h0 scalar. Threshold for the hypothesis test. In a two-arm trial, the
+#'   margin for the difference in means between treatment and control. In a
+#'   single-arm trial, the absolute benchmark (performance goal) for the
+#'   treatment mean. Default is \code{h0 = 0}.
 #' @param futility_prob scalar. Probability of stopping early for futility.
 #' @param expected_success_prob scalar. Probability of stopping early for
 #'   success.
@@ -76,11 +80,11 @@
 #'   historical control group. Not used when \code{discount_function =
 #'   "identity"}.
 #' @param method character. Analysis method with respect to estimation of the
-#'   weight parameter alpha. Default method \code{"mc"} estimates alpha for each
-#'   Monte Carlo iteration. Alternate value \code{"fixed"} estimates alpha once
-#'   and holds it fixed throughout the analysis.  See the the
-#'   \code{\link[bayesDP]{bdpsurvival}} vignette \cr
-#'   \code{vignette("bdpsurvival-vignette", package="bayesDP")} for more
+#'   weight parameter alpha. Default method \code{"fixed"} estimates alpha once
+#'   and holds it fixed throughout the analysis. Alternate value \code{"mc"}
+#'   estimates alpha for each Monte Carlo iteration. See the
+#'   \code{\link[bayesDP]{bdpnormal}} vignette \cr
+#'   \code{vignette("bdpnormal-vignette", package="bayesDP")} for more
 #'   details.
 #'
 #' @return A list of output for a single trial simulation:
@@ -108,11 +112,11 @@
 #'   \item{\code{interim_look}}{
 #'     vector. The sample size for each interim look.}
 #'   \item{\code{N_treatment}}{
-#'     scalar. The number of patients enrolled in the experimental group for
-#'     each simulation.}
+#'     scalar. The number of patients in the experimental group who completed
+#'     the trial and had no loss to follow-up.}
 #'   \item{\code{N_control}}{
-#'     scalar. The number of patients enrolled in the control group for
-#'     each simulation.}
+#'     scalar. The number of patients in the control group who completed the
+#'     trial and had no loss to follow-up.}
 #'   \item{\code{N_enrolled}}{
 #'     vector. The number of patients enrolled in the trial (sum of control
 #'     and experimental group for each simulation).}
@@ -126,14 +130,15 @@
 #'     scalar. The final estimate of the difference in posterior estimate of
 #'     treatment and posterior estimate of the control group.}
 #'   \item{\code{stop_futility}}{
-#'     scalar. Did the trial stop for futility during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     scalar. Did the trial stop for futility at an interim look? 1 for yes
+#'     and 0 for no.}
 #'   \item{\code{stop_expected_success}}{
-#'     scalar. Did the trial stop for early success during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     scalar. Did the trial stop for expected success at an interim look? 1 for
+#'     yes and 0 for no.}
 #'   \item{\code{est_interim}}{
 #'     scalar. The interim estimate of the difference in posterior estimate of
-#'     treatment and posterior estimate of the control group.}
+#'     treatment and posterior estimate of the control group, or NA if all
+#'     interim looks are skipped.}
 #' }
 #'
 #' @importFrom stats rnorm lm sd
@@ -177,7 +182,8 @@ normalBACT <- function(
 ) {
 
   # Checking inputs
-  stopifnot((mu_treatment > 0 & sd_treatment > 0),
+  stopifnot((is.finite(mu_treatment) & sd_treatment > 0),
+            (is.null(mu_control) || (is.finite(mu_control) & sd_control > 0)),
             all(N_total > interim_look), length(lambda) == (length(lambda_time) + 1),
             EndofStudy > 0, block %% sum(rand_ratio)  == 0,
             (prop_loss_to_followup >= 0 & prop_loss_to_followup < 0.75),
@@ -185,6 +191,15 @@ normalBACT <- function(
             (expected_success_prob > 0.70 & expected_success_prob <= 1),
             (prob_ha > 0.70 & prob_ha < 1),
             N_impute > 0)
+
+  # Historical data for control group are not used in a one-arm design
+  if (is.null(mu_control) &
+      (!is.null(mu0_control) | !is.null(sd0_control) | !is.null(N0_control))) {
+    warning("The historical control data are not used in a one-arm design!")
+    mu0_control <- NULL
+    sd0_control <- NULL
+    N0_control  <- NULL
+  }
 
   # Checking if alternative is right
   if (alternative != "two-sided" & alternative != "greater" & alternative != "less") {
@@ -237,6 +252,10 @@ normalBACT <- function(
   stop_futility         <- 0
   stop_expected_success <- 0
 
+  # Assigning stage trial stopped and interim fit given all looks are skipped
+  stage_trial_stopped <- N_total
+  post                <- NULL
+
   if (length(analysis_at_enrollnumber) > 1) {
     for(i in 1:(length(analysis_at_enrollnumber) - 1)) {
 
@@ -244,8 +263,8 @@ normalBACT <- function(
       # Indicators for subject type:
       # - subject_enrolled:        subject has data present in the current look
       # - subject_impute_success:  subject has data present in the current look but has not
-      #                            reached end of study or subject is loss to follow-up;
-      #                            needs imputation
+      #                            reached end of study, needs imputation; or subject is
+      #                            loss to follow-up, left out of the predictions
       # - subject_impute_futility: subject has no data present in the current look;
       #                            needs imputation
       data_interim <- data_total %>%
@@ -262,6 +281,17 @@ normalBACT <- function(
         filter(subject_enrolled,
                !subject_impute_success)
 
+      # Skip the look if an arm does not have two subjects with complete data
+      N_arm <- sum(data$treatment == 1)
+      if (!is.null(mu_control)) {
+        N_arm <- c(N_arm, sum(data$treatment == 0))
+      }
+      if (any(N_arm < 2)) {
+        warning("The interim look at ", analysis_at_enrollnumber[i],
+                " subjects is skipped, as an arm has fewer than two subjects with complete data!")
+        next
+      }
+
       # MLE of data at interim analysis
       #MLE_int <- lm(Y ~ treatment, data = data)
 
@@ -269,7 +299,7 @@ normalBACT <- function(
       if (!is.null(mu_control)) {
         mu_c <- mean(data$Y[data$treatment == 0])
         sd_c <- sd(data$Y[data$treatment == 0])
-        N_c  <- length(data$treatment == 0)
+        N_c  <- length(data$Y[data$treatment == 0])
       } else {
         mu_c <- NULL
         sd_c <- NULL
@@ -279,7 +309,7 @@ normalBACT <- function(
       # Analyze data using discount function via bdpnormal
       post <- bdpnormal(mu_t              = mean(data$Y[data$treatment == 1]),
                         sigma_t           = sd(data$Y[data$treatment == 1]),
-                        N_t               = length(data$treatment == 1),
+                        N_t               = length(data$Y[data$treatment == 1]),
                         mu_c              = mu_c,
                         sigma_c           = sd_c,
                         N_c               = N_c,
@@ -303,12 +333,13 @@ normalBACT <- function(
       expected_success_test <- 0
 
       # Sub-sample values from posterior to use for imputation stage
+      # - mean and per-subject outcome variance from the same posterior draw
       id_impute <- sample(1:number_mcmc, N_impute)
       mu_treatment_imp <- post$posterior_treatment$posterior_mu[id_impute]
-      sd_treatment_imp <- sqrt(post$posterior_treatment$posterior_sigma2[id_impute])
+      sd_treatment_imp <- sqrt(post$posterior_treatment$posterior_flat_sigma2[id_impute])
       if (!is.null(mu_control)) {
         mu_control_imp <- post$posterior_control$posterior_mu[id_impute]
-        sd_control_imp <- sqrt(post$posterior_control$posterior_sigma2[id_impute])
+        sd_control_imp <- sqrt(post$posterior_control$posterior_flat_sigma2[id_impute])
       } else {
         mu_control_imp <- NULL
         sd_control_imp <- NULL
@@ -340,14 +371,16 @@ normalBACT <- function(
           select(-Y_impute)
 
         # Create enrolled subject data frame for discount function analysis
+        # - Subset out patients loss to follow-up, as in the final analysis
         data <- data_success_impute %>%
-          filter(subject_enrolled)
+          filter(subject_enrolled,
+                 !loss_to_fu)
 
         # Assigning input for control arm given it is a single or double arm
         if (!is.null(mu_control)) {
           mu_c  <- mean(data$Y[data$treatment == 0])
           sd_c  <- sd(data$Y[data$treatment == 0])
-          N_c   <- length(data$treatment == 0)
+          N_c   <- length(data$Y[data$treatment == 0])
         } else {
           mu_c  <- NULL
           sd_c  <- NULL
@@ -357,7 +390,7 @@ normalBACT <- function(
         # Analyze complete+imputed data using discount function via bdpnormal
         post_imp <- bdpnormal(mu_t              = mean(data$Y[data$treatment == 1]),
                               sigma_t           = sd(data$Y[data$treatment == 1]),
-                              N_t               = length(data$treatment == 1),
+                              N_t               = length(data$Y[data$treatment == 1]),
                               mu_c              = mu_c,
                               sigma_c           = sd_c,
                               N_c               = N_c,
@@ -392,11 +425,11 @@ normalBACT <- function(
         } else {
           effect_imp <- post_imp$posterior_treatment$posterior_mu
           if (alternative == "two-sided") {
-            success <- max(c(mean(effect_imp - mu_treatment > h0), mean(mu_treatment - effect_imp > h0)))
+            success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
           } else if (alternative == "greater") {
-            success <- mean(effect_imp - mu_treatment > h0)
+            success <- mean(effect_imp > h0)
           } else {
-            success <- mean(mu_treatment - effect_imp > h0)
+            success <- mean(effect_imp < h0)
           }
         }
 
@@ -428,13 +461,15 @@ normalBACT <- function(
           select(-Y_impute)
 
         # Create enrolled subject data frame for discount function analysis
-        data <- data_futility_impute
+        # - Subset out patients loss to follow-up, as in the final analysis
+        data <- data_futility_impute %>%
+          filter(!loss_to_fu)
 
         # assigning input for control arm given it is a single or double arm
         if (!is.null(mu_control)) {
           mu_c  <- mean(data$Y[data$treatment == 0])
           sd_c  <- sd(data$Y[data$treatment == 0])
-          N_c   <- length(data$treatment == 0)
+          N_c   <- length(data$Y[data$treatment == 0])
         } else {
           mu_c  <- NULL
           sd_c  <- NULL
@@ -444,7 +479,7 @@ normalBACT <- function(
         # Analyze complete+imputed data using discount function via bdpnormal
         post_imp <- bdpnormal(mu_t              = mean(data$Y[data$treatment == 1]),
                               sigma_t           = sd(data$Y[data$treatment == 1]),
-                              N_t               = length(data$treatment == 1),
+                              N_t               = length(data$Y[data$treatment == 1]),
                               mu_c              = mu_c,
                               sigma_c           = sd_c,
                               N_c               = N_c,
@@ -477,11 +512,11 @@ normalBACT <- function(
         } else {
           effect_imp <- post_imp$posterior_treatment$posterior_mu
           if (alternative == "two-sided") {
-            success <- max(c(mean(effect_imp - mu_treatment > h0), mean(mu_treatment - effect_imp > h0)))
+            success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
           } else if (alternative == "greater") {
-            success <- mean(effect_imp - mu_treatment > h0)
+            success <- mean(effect_imp > h0)
           } else {
-            success <- mean(mu_treatment - effect_imp > h0)
+            success <- mean(effect_imp < h0)
           }
         }
 
@@ -520,7 +555,9 @@ normalBACT <- function(
     ##############################################################################
 
     # Estimation of the posterior of the difference
-    if (!is.null(mu_control)) {
+    if (is.null(post)) {
+      effect_int <- NA
+    } else if (!is.null(mu_control)) {
       if (alternative == "two-sided") {
         effect_int <- post$posterior_treatment$posterior_mu - post$posterior_control$posterior_mu
       } else if (alternative == "greater") {
@@ -555,7 +592,7 @@ normalBACT <- function(
   if (!is.null(mu_control)) {
     mu_c  <- mean(data_final$Y[data_final$treatment == 0])
     sd_c  <- sd(data_final$Y[data_final$treatment == 0])
-    N_c   <- length(data_final$treatment == 0)
+    N_c   <- length(data_final$Y[data_final$treatment == 0])
   } else {
     mu_c  <- NULL
     sd_c  <- NULL
@@ -565,7 +602,7 @@ normalBACT <- function(
   # Analyze complete data using discount function via bdpnormal
   post_final <- bdpnormal(mu_t              = mean(data_final$Y[data_final$treatment == 1]),
                           sigma_t           = sd(data_final$Y[data_final$treatment == 1]),
-                          N_t               = length(data_final$treatment == 1),
+                          N_t               = length(data_final$Y[data_final$treatment == 1]),
                           mu_c              = mu_c,
                           sigma_c           = sd_c,
                           N_c               = N_c,
@@ -602,11 +639,11 @@ normalBACT <- function(
   } else {
     effect <- post_final$posterior_treatment$posterior_mu
     if (alternative == "two-sided") {
-      post_paa <- max(c(mean(effect - mu_treatment > h0), mean(mu_treatment - effect > h0)))
+      post_paa <- max(c(mean(effect > h0), mean(effect < h0)))
     } else if (alternative == "greater") {
-      post_paa <- mean(effect - mu_treatment > h0)
+      post_paa <- mean(effect > h0)
     } else {
-      post_paa <- mean(mu_treatment - effect > h0)
+      post_paa <- mean(effect < h0)
     }
   }
 
@@ -741,21 +778,34 @@ historical_normal <- function(mu0_treatment     = NULL,
 #' @param treatment vector. Treatment assignment for patients, 1 for treatment
 #'   group and 0 for control group.
 #' @param outcome vector. Normal outcome of the trial.
-#' @param complete vector. Similar length as treatment and outcome variable, 1
-#'   for complete outcome, 0 for loss to follow up. If complete is not provided,
-#'   the dataset is assumed to be complete.
+#' @param complete vector. Same length as treatment and outcome variable, 1
+#'   for complete outcome, 0 for an outcome not observed, as the subject is still
+#'   in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
+#'   to follow-up are assumed to be complete.
 #' @param N_max_treatment integer. Maximum allowable sample size for the
 #'   treatment arm (including the currently enrolled subjects). Default is NULL,
-#'   meaning we are already at the final analysis.
+#'   meaning the enrollment of the arm is complete.
 #' @param N_max_control integer. Maximum allowable sample size for the control
 #'   arm (including the currently enrolled subjects). Default is NULL, meaning
-#'   we are already at the final analysis.
+#'   the enrollment of the arm is complete.
+#' @param loss_to_fu vector. Same length as treatment and outcome variable, 1
+#'   for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
+#'   out of the predictions, as their outcome will not be observed. Default is
+#'   NULL, meaning no subject is lost to follow-up and the outcomes of all
+#'   subjects who are not complete are imputed.
 #'
 #' @details If the enrollment size is at the final sample size, i.e. the maximum
 #'   allowable sample size for the trial, then this function is not of practical
 #'   use since there is no opportunity to stop trial enrollment. In such a case,
 #'   it is expected that the follow-up will be conducted per the study protocol
 #'   and a final analysis made.
+#'
+#'   The predictions for \code{stop_futility} and \code{stop_expected_success}
+#'   assume that the subjects still in follow-up and the subjects not yet enrolled
+#'   will not be lost to follow-up.
+#'
+#'   The function stops with an error if an arm has fewer than two subjects with
+#'   complete data, even if historical data are given for the arm.
 #'
 #' @importFrom stats rnorm lm
 #' @importFrom dplyr mutate filter group_by bind_rows select n summarize
@@ -772,11 +822,11 @@ historical_normal <- function(mu0_treatment     = NULL,
 #'   \item{\code{alternative}}{
 #'     character. The input parameter of alternative hypothesis.}
 #'   \item{\code{N_treatment}}{
-#'     scalar. The number of patients enrolled in the experimental group for
-#'     each simulation.}
+#'     scalar. The number of patients in the experimental group with a complete
+#'     outcome.}
 #'   \item{\code{N_control}}{
-#'     scalar. The number of patients enrolled in the control group for
-#'     each simulation.}
+#'     scalar. The number of patients in the control group with a complete
+#'     outcome.}
 #'   \item{\code{N_enrolled}}{
 #'     vector. The number of patients enrolled in the trial (sum of control
 #'     and experimental group for each simulation).}
@@ -796,11 +846,11 @@ historical_normal <- function(mu0_treatment     = NULL,
 #'     scalar. The final estimate of the difference in posterior estimate of
 #'     treatment and posterior estimate of the control group.}
 #'   \item{\code{stop_futility}}{
-#'     scalar. Did the trial stop for futility during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     scalar. Did the trial stop for futility at the interim analysis? 1 for yes
+#'     and 0 for no.}
 #'   \item{\code{stop_expected_success}}{
-#'     scalar. Did the trial stop for early success during imputation of patient
-#'     who had loss to follow up? 1 for yes and 0 for no.}
+#'     scalar. Did the trial stop for expected success at the interim analysis? 1
+#'     for yes and 0 for no.}
 #' }
 #'
 #' @export normal_analysis
@@ -829,26 +879,65 @@ normal_analysis <- function(
   alpha_max             = 1,
   weibull_scale         = 0.135,
   weibull_shape         = 3,
-  method                = "fixed"
+  method                = "fixed",
+  loss_to_fu            = NULL
 ) {
 
-  # If complete is NULL, assume the data is complete
+  # Checking treatment
+  if (length(treatment) != length(outcome) | !all(treatment %in% c(0, 1))) {
+    stop("'treatment' must be a vector of 0 and 1 with the same length as 'outcome'!")
+  }
+  treatment <- as.integer(treatment == 1)
+
+  # If 'loss_to_fu' is NULL, assume no subject is lost to follow-up
+  if (is.null(loss_to_fu)) {
+    loss_to_fu <- rep(0, length(outcome))
+  }
+  if (length(loss_to_fu) != length(outcome) | !all(loss_to_fu %in% c(0, 1))) {
+    stop("'loss_to_fu' must be a vector of 0 and 1 with the same length as 'outcome'!")
+  }
+  loss_to_fu <- as.integer(loss_to_fu == 1)
+
+  # If 'complete' is NULL, assume the data of the other subjects is complete
   if (is.null(complete)) {
-    complete <- rep(1, length(outcome))
+    complete <- 1 - loss_to_fu
+  }
+  if (length(complete) != length(outcome) | !all(complete %in% c(0, 1))) {
+    stop("'complete' must be a vector of 0 and 1 with the same length as 'outcome'!")
+  }
+  complete <- as.integer(complete == 1)
+  if (any(complete == 1 & loss_to_fu == 1)) {
+    stop("A subject lost to follow-up cannot have a complete outcome!")
   }
 
-  # Final analysis or interim?
-  if (is.null(N_max_treatment) & is.null(N_max_control)) {
-    final_analysis <- TRUE
+  # If the maximum of an arm is NULL, the enrollment of the arm is complete
+  if (is.null(N_max_treatment)) {
     N_max_treatment <- sum(treatment == 1)
-    N_max_control   <- sum(treatment == 0)
-  } else if (length(complete) < (N_max_treatment + N_max_control)) {
-    final_analysis <- FALSE
-    # Number of subjects still to enroll
-    N_horizon <- N_max_treatment + N_max_control - length(complete)
-  } else if (length(complete) == (N_max_treatment + N_max_control)) {
-    final_analysis <- TRUE
-  } else if (length(complete) > (N_max_treatment + N_max_control)) {
+  }
+  if (is.null(N_max_control)) {
+    N_max_control <- sum(treatment == 0)
+  }
+
+  # Single arm, if no control subject is enrolled or still to enroll
+  single_arm <- sum(treatment == 0) == 0 & N_max_control == 0
+
+  # Historical data for control group are not used in a one-arm design
+  if (single_arm &
+      (!is.null(mu0_control) | !is.null(sd0_control) | !is.null(N0_control))) {
+    warning("The historical control data are not used in a one-arm design!")
+    mu0_control <- NULL
+    sd0_control <- NULL
+    N0_control  <- NULL
+  }
+
+  # Number of subjects still to enroll in each arm
+  N_horizon_treatment <- N_max_treatment - sum(treatment == 1)
+  N_horizon_control   <- N_max_control - sum(treatment == 0)
+  N_horizon           <- N_horizon_treatment + N_horizon_control
+
+  # Final analysis or interim?
+  final_analysis <- N_horizon == 0
+  if (N_horizon < 0 | (!final_analysis & min(N_horizon_treatment, N_horizon_control) < 0)) {
     stop("Number of enrolled subjects exceeds maximum defined in analysis plan!")
   }
   if (final_analysis) {
@@ -857,16 +946,17 @@ normal_analysis <- function(
   }
 
   # Reading the data
-  data_interim <- data.frame(cbind(treatment, outcome, complete))
+  data_interim <- data.frame(cbind(treatment, outcome, complete, loss_to_fu))
   data_interim$subject_enrolled <- TRUE
 
   # Add additional subjects who will be enrolled under current design:
   # = N_max_treatment + N_max_control - number of subjects currently enrolled
   if (!final_analysis) {
     data_horizon <- data.frame(
-      "treatment"        = c(rep(1, N_max_treatment), rep(0, N_max_control)),
+      "treatment"        = c(rep(1, N_horizon_treatment), rep(0, N_horizon_control)),
       "outcome"          = rep(NA, N_horizon),
       "complete"         = rep(0, N_horizon),
+      "loss_to_fu"       = rep(0, N_horizon),
       "subject_enrolled" = rep(FALSE, N_horizon)
     )
     data_interim <- rbind(data_interim, data_horizon)
@@ -875,8 +965,8 @@ normal_analysis <- function(
   # Indicators for subject type:
   # - subject_enrolled:        subject has data present in the current look
   # - subject_impute_success:  subject has data present in the current look but has not
-  #                            reached end of study or subject is loss to follow-up;
-  #                            needs imputation
+  #                            reached end of study, needs imputation; or subject is
+  #                            loss to follow-up, left out of the predictions
   # - subject_impute_futility: subject has no data present in the current look;
   data_interim <- data_interim %>%
     mutate(subject_impute_futility = !subject_enrolled,
@@ -885,6 +975,15 @@ normal_analysis <- function(
   data <- data_interim %>%
     filter(subject_enrolled,
            !subject_impute_success)
+
+  # Stop if an arm does not have two subjects with complete data
+  N_arm <- sum(data$treatment == 1)
+  if (!single_arm) {
+    N_arm <- c(N_arm, sum(data$treatment == 0))
+  }
+  if (any(N_arm < 2)) {
+    stop("An arm has fewer than two subjects with complete data!")
+  }
 
   summary <- data %>%
     group_by(treatment) %>%
@@ -904,7 +1003,7 @@ normal_analysis <- function(
   # Analyze complete data using discount function via bdpnormal
   post <- bdpnormal(mu_t               = mean(data$outcome[data$treatment == 1]),
                      sigma_t           = sd(data$outcome[data$treatment == 1]),
-                     N_t               = length(data$treatment == 1),
+                     N_t               = length(data$outcome[data$treatment == 1]),
                      mu_c              = mu_c,
                      sigma_c           = sd_c,
                      N_c               = N_c,
@@ -929,12 +1028,13 @@ normal_analysis <- function(
   expected_success_test <- 0
 
   # Sub-sample values from posterior to use for imputation stage
+  # - mean and per-subject outcome variance from the same posterior draw
   id_impute <- sample(1:number_mcmc, N_impute)
   mu_treatment_imp <- post$posterior_treatment$posterior_mu[id_impute]
-  sd_treatment_imp <- sqrt(post$posterior_treatment$posterior_sigma2[id_impute])
+  sd_treatment_imp <- sqrt(post$posterior_treatment$posterior_flat_sigma2[id_impute])
   if (sum(data$treatment == 0) != 0) {
     mu_control_imp <- post$posterior_control$posterior_mu[id_impute]
-    sd_control_imp <- sqrt(post$posterior_control$posterior_sigma2[id_impute])
+    sd_control_imp <- sqrt(post$posterior_control$posterior_flat_sigma2[id_impute])
   } else {
     mu_control_imp <- NULL
     sd_control_imp <- NULL
@@ -966,8 +1066,10 @@ normal_analysis <- function(
       select(-outcome_impute)
 
     # Create enrolled subject data frame for discount function analysis
+    # - Subset out patients loss to follow-up, as in the final analysis
     data <- data_success_impute %>%
-      filter(subject_enrolled)
+      filter(subject_enrolled,
+             !loss_to_fu)
 
     # Assigning input for control arm given it is a single or double arm
     if (sum(data$treatment == 0) != 0) {
@@ -983,7 +1085,7 @@ normal_analysis <- function(
     # Analyze complete+imputed data using discount function via bdpnormal
     post_imp <- bdpnormal(mu_t              = mean(data$outcome[data$treatment == 1]),
                           sigma_t           = sd(data$outcome[data$treatment == 1]),
-                          N_t               = length(data$treatment == 1),
+                          N_t               = length(data$outcome[data$treatment == 1]),
                           mu_c              = mu_c,
                           sigma_c           = sd_c,
                           N_c               = N_c,
@@ -1013,7 +1115,7 @@ normal_analysis <- function(
         success <- mean(-effect_imp > h0)
       }
     } else {
-      effect_imp <- post_imp$final$posterior_mu
+      effect_imp <- post_imp$posterior_treatment$posterior_mu
       if (alternative == "two-sided") {
         success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
       } else if (alternative == "greater") {
@@ -1051,7 +1153,9 @@ normal_analysis <- function(
       select(-outcome_impute)
 
     # Create enrolled subject data frame for discount function analysis
-    data <- data_futility_impute
+    # - Subset out patients loss to follow-up, as in the final analysis
+    data <- data_futility_impute %>%
+      filter(!loss_to_fu)
 
     if (sum(data$treatment == 0) != 0) {
       mu_c <- mean(data$outcome[data$treatment == 0])
@@ -1066,7 +1170,7 @@ normal_analysis <- function(
     # Analyze complete+imputed data using discount function via bdpnormal
     post_imp <- bdpnormal(mu_t              = mean(data$outcome[data$treatment == 1]),
                           sigma_t           = sd(data$outcome[data$treatment == 1]),
-                          N_t               = length(data$treatment == 1),
+                          N_t               = length(data$outcome[data$treatment == 1]),
                           mu_c              = mu_c,
                           sigma_c           = sd_c,
                           N_c               = N_c,
@@ -1096,7 +1200,7 @@ normal_analysis <- function(
         success <- mean(-effect_imp > h0)
       }
     } else {
-      effect_imp <- post_imp$final$posterior_mu
+      effect_imp <- post_imp$posterior_treatment$posterior_mu
       if (alternative == "two-sided") {
         success <- max(c(mean(effect_imp > h0), mean(effect_imp < h0)))
       } else if (alternative == "greater") {
@@ -1114,7 +1218,7 @@ normal_analysis <- function(
   }
 
   # Test if futility success criteria is met
-  if (expected_success_test / N_impute < futility_prob) {
+  if (futility_test / N_impute < futility_prob) {
     stop_futility <- 1
   }
 
@@ -1144,7 +1248,7 @@ normal_analysis <- function(
       post_paa <- mean(-effect > h0)
     }
   } else {
-    effect <- post$final$posterior_mu
+    effect <- post$posterior_treatment$posterior_mu
     if (alternative == "two-sided") {
       post_paa <- max(c(mean(effect > h0), mean(effect < h0)))
     } else if (alternative == "greater") {
@@ -1195,20 +1299,27 @@ if (getRversion() >= "2.15.1") utils::globalVariables(c("complete", "outcome", "
 #' @param treatment vector. Treatment assignment for patients, 1 for treatment
 #'   group and 0 for control group
 #' @param outcome vector. Normal outcome of the trial.
-#' @param complete vector. Similar length as treatment and outcome variable, 1
-#'   for complete outcome, 0 for loss to follow up. If complete is not provided,
-#'   the dataset is assumed to be complete.
+#' @param complete vector. Same length as treatment and outcome variable, 1
+#'   for complete outcome, 0 for an outcome not observed, as the subject is still
+#'   in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
+#'   to follow-up are assumed to be complete.
 #' @param .data NULL. Stores the normal data for analysis. Should not be edited
 #'   by the user.
+#' @param loss_to_fu vector. Same length as treatment and outcome variable, 1
+#'   for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
+#'   out of the predictions, as their outcome will not be observed. Default is
+#'   NULL, meaning no subject is lost to follow-up and the outcomes of all
+#'   subjects who are not complete are imputed.
 #'
-#' @return a list with treatment, outcome and loss to follow up vector with
-#'   normal outcome.
+#' @return a list with treatment, outcome, complete and loss to follow-up vector
+#'   with normal outcome.
 #'
 #' @export data_normal
 
-data_normal <- function(treatment, outcome, complete, .data = NULL) {
-  .data$treatment <- treatment
-  .data$outcome   <- outcome
-  .data$complete  <- complete
+data_normal <- function(treatment, outcome, complete, .data = NULL, loss_to_fu = NULL) {
+  .data$treatment  <- treatment
+  .data$outcome    <- outcome
+  .data$complete   <- complete
+  .data$loss_to_fu <- loss_to_fu
   .data
 }

@@ -28,7 +28,8 @@ binomial_analysis(
   alpha_max = 1,
   weibull_scale = 0.135,
   weibull_shape = 3,
-  method = "fixed"
+  method = "fixed",
+  loss_to_fu = NULL
 )
 }
 \arguments{
@@ -38,19 +39,20 @@ group and 0 for control group}
 \item{outcome}{vector. Binomial outcome of the trial, 1 for response (success
 or failure), 0 for no response.}
 
-\item{complete}{vector. Similar length as treatment and outcome variable, 1
-for complete outcome, 0 for loss to follow up. If complete is not provided,
-the dataset is assumed to be complete.}
+\item{complete}{vector. Same length as treatment and outcome variable, 1
+for complete outcome, 0 for an outcome not observed, as the subject is still
+in follow-up or lost to follow-up. If complete is NULL, all subjects not lost
+to follow-up are assumed to be complete.}
 
-\item{p_treatment}{scalar. Proportion of events under the treatment arm.}
+\item{p_treatment}{numeric. Not used; kept for backward compatibility.}
 
 \item{N_max_treatment}{integer. Maximum allowable sample size for the
 treatment arm (including the currently enrolled subjects). Default is NULL,
-meaning we are already at the final analysis.}
+meaning the enrollment of the arm is complete.}
 
 \item{N_max_control}{integer. Maximum allowable sample size for the control
 arm (including the currently enrolled subjects). Default is NULL, meaning
-we are already at the final analysis.}
+the enrollment of the arm is complete.}
 
 \item{y0_treatment}{scalar. Number of events for the historical treatment
 arm.}
@@ -61,17 +63,20 @@ treatment group.}
 \item{y0_control}{scalar. Number of events for the historical control arm.}
 
 \item{N0_control}{scalar. Number of observations of the historical control
-group.}
+group. The historical control data are not used in a one-arm design.}
 
 \item{alternative}{character. The string specifying the alternative
 hypothesis, must be one of \code{"greater"} (default), \code{"less"} or
-\code{"two.sided"}.}
+\code{"two-sided"}.}
 
 \item{N_impute}{scalar. Number of imputations for Monte Carlo simulation of
 missing data.}
 
-\item{h0}{scalar. Threshold for comparing two mean values. Default is
-\code{h0 = 0}.}
+\item{h0}{scalar. For a single-arm design, the performance goal for the
+proportion of events, which must be between 0 and 1. For a two-arm design,
+the margin for the difference in proportions between the treatment and
+control arms. Default is \code{h0 = 0}, which is valid only for two-arm
+designs.}
 
 \item{number_mcmc}{scalar. Number of Markov Chain Monte Carlo draws in
 sampling posterior.}
@@ -120,12 +125,18 @@ historical control group. Not used when \code{discount_function =
 "identity"}.}
 
 \item{method}{character. Analysis method with respect to estimation of the
-weight parameter alpha. Default method \code{"mc"} estimates alpha for each
-Monte Carlo iteration. Alternate value \code{"fixed"} estimates alpha once
-and holds it fixed throughout the analysis.  See the the
-\code{\link[bayesDP]{bdpsurvival}} vignette \cr
-\code{vignette("bdpsurvival-vignette", package="bayesDP")} for more
+weight parameter alpha. Default method \code{"fixed"} estimates alpha once
+and holds it fixed throughout the analysis. Alternate value \code{"mc"}
+estimates alpha for each Monte Carlo iteration. See the
+\code{\link[bayesDP]{bdpnormal}} vignette \cr
+\code{vignette("bdpnormal-vignette", package="bayesDP")} for more
 details.}
+
+\item{loss_to_fu}{vector. Same length as treatment and outcome variable, 1
+for loss to follow-up, 0 otherwise. The subjects lost to follow-up are left
+out of the predictions, as their outcome will not be observed. Default is
+NULL, meaning no subject is lost to follow-up and the outcomes of all
+subjects who are not complete are imputed.}
 }
 \value{
 A list of output for the Bayesian trial for binomial count:
@@ -139,11 +150,11 @@ A list of output for the Bayesian trial for binomial count:
   \item{\code{alternative}}{
     character. The input parameter of alternative hypothesis.}
   \item{\code{N_treatment}}{
-    integer. The number of patients enrolled in the experimental group for
-    each simulation.}
+    integer. The number of patients in the experimental group with a complete
+    outcome.}
   \item{\code{N_control}}{
-    integer. The number of patients enrolled in the control group for
-    each simulation.}
+    integer. The number of patients in the control group with a complete
+    outcome.}
   \item{\code{N_enrolled}}{
     vector. The number of patients enrolled in the trial (sum of control
     and experimental group for each simulation.)}
@@ -163,11 +174,11 @@ A list of output for the Bayesian trial for binomial count:
     scalar. The final estimate of the difference in posterior estimate of
     treatment and posterior estimate of the control group.}
   \item{\code{stop_futility}}{
-    integer. Did the trial stop for futility during imputation of patient
-    who had loss to follow up? 1 for yes and 0 for no.}
+    integer. Did the trial stop for futility at the interim analysis? 1 for yes
+    and 0 for no.}
   \item{\code{stop_expected_success}}{
-    integer. Did the trial stop for early success during imputation of patient
-    who had loss to follow up? 1 for yes and 0 for no.}
+    integer. Did the trial stop for expected success at the interim analysis? 1
+    for yes and 0 for no.}
 }
 }
 \description{
@@ -181,4 +192,11 @@ If the enrollment size is at the final sample size, i.e. the maximum
   use since there is no opportunity to stop trial enrollment. In such a case,
   it is expected that the follow-up will be conducted per the study protocol
   and a final analysis made.
+
+  The predictions for \code{stop_futility} and \code{stop_expected_success}
+  assume that the subjects still in follow-up and the subjects not yet enrolled
+  will not be lost to follow-up.
+
+  The function stops with an error if an arm has no subjects with complete
+  data, even if historical data are given for the arm.
 }
